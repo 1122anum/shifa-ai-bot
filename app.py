@@ -53,7 +53,11 @@ log = logging.getLogger("shifa")
 
 # ─────────────────────────────── Config ────────────────────────────────
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
+# If a model is retired or unavailable, the next one is tried automatically.
+GEMINI_FALLBACKS = [m for m in dict.fromkeys(
+    [GEMINI_MODEL, "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.8-flash", "gemini-2.5-flash"]) if m]
+GEMINI_STATE = {"active": GEMINI_MODEL, "last_error": "", "last_ok": 0.0}
 DEFAULT_REGION = os.getenv("DEFAULT_REGION", "").strip().upper()  # "AE", "PK" or "" (auto)
 DB_PATH = os.getenv("DB_PATH", "shifa.db")
 TWILIO_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
@@ -552,6 +556,40 @@ Output ONLY the transcript — no notes, no quotes.
 - If there is no clear speech, output exactly: [no speech]"""
 
 
+def gemini_generate(body: dict, timeout: int = 30) -> str:
+    """Call Gemini with automatic model fallback. Returns the response text or raises."""
+    order = [GEMINI_STATE["active"]] + [m for m in GEMINI_FALLBACKS if m != GEMINI_STATE["active"]]
+    last = None
+    for model in order:
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                json=body, timeout=timeout,
+            )
+        except Exception as e:
+            last = f"{model}: network error {e}"
+            continue
+        if r.status_code in (401, 403):  # bad / restricted API key: other models won't help
+            last = f"{model}: HTTP {r.status_code} {r.text[:200]}"
+            break
+        if r.status_code >= 400:
+            last = f"{model}: HTTP {r.status_code} {r.text[:200]}"
+            continue
+        try:
+            parts = r.json()["candidates"][0]["content"]["parts"]
+            txt = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        except Exception as e:
+            last = f"{model}: unexpected response {str(r.text)[:200]}"
+            continue
+        if GEMINI_STATE["active"] != model:
+            log.warning("Gemini: switched to model %s", model)
+        GEMINI_STATE.update(active=model, last_ok=time.time())
+        return txt
+    GEMINI_STATE["last_error"] = (last or "unknown")[:300]
+    raise RuntimeError(GEMINI_STATE["last_error"])
+
+
 def gemini_transcribe(audio: tuple) -> str | None:
     """Voice note → text (Gemini audio understanding). Returns None on failure."""
     if not GEMINI_API_KEY or not audio:
@@ -564,14 +602,9 @@ def gemini_transcribe(audio: tuple) -> str | None:
         "generationConfig": {"temperature": 0},
     }
     try:
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-            json=body, timeout=30,
-        )
-        r.raise_for_status()
-        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip().strip('"')
+        txt = gemini_generate(body, timeout=40).strip().strip('"')
         if not txt or "[no speech]" in txt.lower():
+            GEMINI_STATE["last_error"] = "transcription: no speech detected"
             return None
         return txt[:1000]
     except Exception as e:
@@ -596,15 +629,7 @@ def gemini_triage(text: str, history: list, audio: tuple | None):
         "generationConfig": {"responseMimeType": "application/json", "responseSchema": TRIAGE_SCHEMA, "temperature": 0.2},
     }
     try:
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-            json=body,
-            timeout=25,
-        )
-        r.raise_for_status()
-        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-        return json.loads(txt)
+        return json.loads(gemini_generate(body, timeout=25))
     except Exception as e:  # network, quota, bad JSON → rule-based fallback
         log.warning("Gemini triage failed, using fallback: %s", e)
         return None
@@ -670,7 +695,7 @@ def run_checks(result: dict, text: str, lang: str) -> dict:
 def triage_agent(text: str, lang: str, history: list, audio=None) -> dict:
     raw = gemini_triage(text, history, audio)
     if raw:
-        raw["engine"] = f"gemini:{GEMINI_MODEL}"
+        raw["engine"] = f"gemini:{GEMINI_STATE['active']}"
         if raw.get("reply_language") in ("en", "roman", "ur") and not text:
             lang = raw["reply_language"]  # voice note: trust detected language
     else:
@@ -1121,10 +1146,17 @@ _seen_ids: list = []
 
 def _meta_download_media(media_id: str):
     try:
-        h = {"Authorization": f"Bearer {META_TOKEN}"}
+        h = {"Authorization": f"Bearer {META_TOKEN}", "User-Agent": "Mozilla/5.0 (ShifaAI WhatsApp bot)"}
         info = requests.get(f"{META_GRAPH}/{media_id}", headers=h, timeout=15).json()
+        if "url" not in info:
+            GEMINI_STATE["last_error"] = f"meta media lookup failed: {str(info)[:200]}"
+            return None
         r = requests.get(info["url"], headers=h, timeout=25)
         r.raise_for_status()
+        ctype = r.headers.get("Content-Type", "")
+        if ctype.startswith("text/") or "html" in ctype or "json" in ctype:
+            GEMINI_STATE["last_error"] = f"meta media download returned {ctype}"
+            return None
         if len(r.content) > 8_000_000:
             return None
         return ((info.get("mime_type") or "audio/ogg").split(";")[0], r.content)
@@ -1265,7 +1297,8 @@ async def events(request: Request):
 
 
 async def health(request: Request):
-    return JSONResponse({"ok": True, "llm": f"gemini:{GEMINI_MODEL}" if GEMINI_API_KEY else "rules-fallback",
+    return JSONResponse({"ok": True, "llm": f"gemini:{GEMINI_STATE['active']}" if GEMINI_API_KEY else "rules-fallback",
+                         "gemini_last_ok": int(GEMINI_STATE["last_ok"]), "gemini_last_error": GEMINI_STATE["last_error"],
                          "whatsapp": bool(TWILIO_SID) or bool(META_TOKEN and META_PHONE_ID),
                          "whatsapp_twilio": bool(TWILIO_SID), "whatsapp_meta": bool(META_TOKEN and META_PHONE_ID),
                          "regions": {k: {"ambulance": v["primary"], "others": v["others"]} for k, v in REGIONS.items()}})
