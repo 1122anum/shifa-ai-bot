@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: shifa-ai
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: EMERGENCY_NUMBER
+        value: "998"
+      - key: SHIFA_ENC_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DASHBOARD_PIN
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false

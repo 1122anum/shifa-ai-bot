@@ -1,206 +1,62 @@
-# Shifa AI — AI-Powered Medical Triage & Emergency Assistant
+# 🩺 Shifa AI
 
-An AI-powered healthcare assistant that supports multi-language symptom triage, voice messages, experimental camera-based vital estimation, emergency severity detection, geofencing, and real-time emergency dashboards — all accessible via WhatsApp.
+WhatsApp-native, multi-agent emergency triage, transport dispatch and hospital ER pre-alert, built to save the Golden Hour.
+Prototype for the **Create AI Agents Championship** (Dubai Chamber), category **Best Societal AI Agent**.
 
----
+## Agents
+| Agent | What it does |
+|---|---|
+| 1. Patient Triage Agent | Understands Urdu, Roman Urdu and English (text or voice note) and sets the risk level: **Critical / High / Routine**. Gives safe first-aid steps. |
+| 2. Logistics & Transport Agent | Finds the nearest ER and the nearest ambulance or ride partner, with an ETA. *Simulated in the prototype.* |
+| 3. ER Pre-Alert Agent | Sends a live alert to the hospital dashboard before the patient arrives. |
 
-## Features
+## How the agent is designed (championship framework)
+- **Goal:** get the patient safe first aid, transport and a prepared ER as fast as possible.
+- **Tools & permissions:** Gemini (triage), hospital and fleet lookup, ER dashboard. Bookings are simulated, so the agent makes no real bookings and takes no payments.
+- **Human approval #1:** nothing is dispatched until the patient or a bystander replies **HAAN / YES**.
+- **Human approval #2:** ER staff must **Accept**, **Divert** (ER full) or **Close** each alert.
+- **Checks:**
+  - Every emergency reply starts with "call **998**".
+  - Red-flag keywords set a minimum risk level that the LLM cannot lower.
+  - Low-confidence answers are moved up one risk level.
+  - Medicine names and doses are removed from replies.
+  - Every reply ends with a disclaimer.
+- **Privacy:** sessions, alerts and the audit log are encrypted with AES-256-GCM. Phone numbers are stored only inside encrypted records, and patients are identified by an HMAC pseudonym.
 
-- **AI Symptom Triage** — Gemini-powered urgency classification (EMERGENCY / HIGH_RISK / ROUTINE)
-- **Multi-Language Support** — English, Urdu, Roman Urdu, Sindhi, Roman Sindhi
-- **Voice Messages** — Whisper speech-to-text via Groq or OpenAI
-- **WhatsApp Integration** — Meta WhatsApp Business API
-- **Experimental Camera Vitals** — rPPG/vPPG heart rate and respiration rate estimation
-- **Emergency Engine** — Severity classification, geofencing, facility lookup
-- **Real-Time Dashboard** — WebSocket-powered emergency monitoring
-- **Mock Dispatch** — Simulated ambulance dispatch for development
-- **Conversation Context** — Multi-turn conversation memory
-- **Secret Scanning** — Pre-commit hooks with Gitleaks
-
----
-
-## Architecture
-
-```
-WhatsApp User
-     │
-     ▼
-Meta WhatsApp Business API
-     │
-     ▼
-WhatsApp Integration (Flask)          Backend (FastAPI)
-  ├── Text → /api/triage ──────────────► Gemini AI
-  ├── Voice → Whisper ─────────────────► Speech-to-Text
-  │         → /api/triage ─────────────► Gemini AI
-  ├── Emergency Analysis ──────────────► Gemini (severity classification)
-  ├── Camera Vitals (rPPG) ───────────► Signal Processing
-  └── Dashboard (WebSocket) ──────────► Real-time Updates
-```
-
----
-
-## Project Structure
-
-```
-shifa-ai/
-│
-├── backend-ai/backend/          # FastAPI backend (Gemini + Whisper + Vitals)
-│   ├── app/
-│   │   ├── core/config.py       # Centralised configuration
-│   │   ├── api/                 # Emergency & vitals routers
-│   │   ├── models/              # Pydantic schemas
-│   │   ├── services/            # Gemini, Whisper, Emergency, Dispatch, etc.
-│   │   └── main.py              # FastAPI application
-│   ├── static/                  # Camera page & dashboard HTML
-│   ├── tests/
-│   ├── .env.example
-│   └── requirements.txt
-│
-├── whatsapp-integration/        # Flask webhook layer (Meta WhatsApp API)
-│   ├── app/
-│   │   ├── config.py            # Centralised configuration
-│   │   ├── handlers/            # Text, voice, location, vitals, emergency
-│   │   ├── services/            # Meta sender, backend client, audio handler
-│   │   ├── utils/               # Logger with secret redaction
-│   │   └── webhook.py           # Flask webhook endpoints
-│   ├── tests/
-│   ├── .env.example
-│   └── requirements.txt
-│
-├── .gitignore
-├── .pre-commit-config.yaml      # Gitleaks + pre-commit hooks
-├── SECURITY.md                  # Security policy
-└── README.md                    # This file
-```
-
----
-
-## Quick Start
-
-### 1. Clone the repository
-
+## Run locally
 ```bash
-git clone https://github.com/your-org/shifa-ai.git
-cd shifa-ai
-```
-
-### 2. Set up the Backend
-
-```bash
-cd backend-ai/backend
-
-# Create virtual environment
-python -m venv .venv
-.venv\Scripts\activate      # Windows
-# source .venv/bin/activate  # macOS/Linux
-
-# Install dependencies
 pip install -r requirements.txt
-
-# Configure environment
-cp .env.example .env
-# Edit .env and fill in your API keys
+uvicorn app:app --reload
 ```
+- `http://localhost:8000/chat` is the patient chat, a WhatsApp simulator.
+- `http://localhost:8000/dashboard` is the hospital ER dashboard (live).
 
-### 3. Set up the WhatsApp Integration
+Without `GEMINI_API_KEY` the app uses a rule-based triage engine, so the demo works offline.
 
-```bash
-cd whatsapp-integration
+## Deploy on Render (free)
+1. Upload `app.py`, `requirements.txt`, `render.yaml` and `README.md` to a new GitHub repo.
+2. In Render, go to **New → Blueprint** and select the repo. Render reads `render.yaml`.
+3. Fill in `GEMINI_API_KEY` (free key from https://aistudio.google.com/apikey). The Twilio variables are optional.
+4. Click Deploy. You get a URL like `https://shifa-ai.onrender.com`.
 
-# Create virtual environment
-python -m venv venv
-.\venv\Scripts\Activate.ps1    # Windows
-# source venv/bin/activate      # macOS/Linux
+## Connect real WhatsApp (Twilio sandbox, optional)
+1. In the Twilio console, go to **Messaging → Try it out → WhatsApp sandbox** and join the sandbox from your phone.
+2. Set "When a message comes in" to `https://<your-render-url>/whatsapp` (POST).
+3. In Render, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `PUBLIC_BASE_URL=https://<your-render-url>`. Setting `PUBLIC_BASE_URL` turns on Twilio signature checking.
 
-# Install dependencies
-pip install -r requirements.txt
+Voice notes, location sharing and ER-confirmation messages all work over WhatsApp.
 
-# Configure environment
-cp .env.example .env
-# Edit .env and fill in your Meta API credentials
-```
+## Environment variables
+| Name | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Gemini key for LLM triage and voice notes. If empty, rule-based triage is used. |
+| `GEMINI_MODEL` | Model name. Default `gemini-2.5-flash`. |
+| `EMERGENCY_NUMBER` | Emergency number shown in replies. Default `998` (UAE ambulance). Use `1122` for Pakistan. |
+| `SHIFA_ENC_KEY` | Encryption key. Render generates it automatically. |
+| `DASHBOARD_PIN` | Optional. Protects the dashboard; open it as `/dashboard?pin=XXXX`. |
+| `TWILIO_*`, `PUBLIC_BASE_URL` | WhatsApp integration. |
 
-### 4. Run the Services
-
-```bash
-# Terminal 1 — Backend
-cd backend-ai/backend
-uvicorn app.main:app --reload --port 8000
-
-# Terminal 2 — WhatsApp Integration
-cd whatsapp-integration
-python run.py
-```
-
----
-
-## Environment Variables
-
-All secrets are loaded from `.env` files. **Never commit `.env` to Git.**
-
-### Backend (`backend-ai/backend/.env`)
-
-| Variable | Required | Description |
-|---|---|---|
-| `GEMINI_API_KEY` | Yes | Google Gemini API key |
-| `GROQ_API_KEY` or `OPENAI_API_KEY` | Yes | Speech-to-text provider key |
-| `DASHBOARD_SECRET_TOKEN` | Yes | Dashboard authentication token |
-| `META_ACCESS_TOKEN` | Optional | Meta WhatsApp token (for vital notifications) |
-| `EMERGENCY_DISPATCH_MODE` | No | `MOCK` (default) or `PRODUCTION` |
-| `ENVIRONMENT` | No | `development` (default) or `production` |
-
-### WhatsApp Integration (`whatsapp-integration/.env`)
-
-| Variable | Required | Description |
-|---|---|---|
-| `META_ACCESS_TOKEN` | Yes | Meta WhatsApp Business API token |
-| `META_PHONE_NUMBER_ID` | Yes | Phone number ID from Facebook |
-| `META_VERIFY_TOKEN` | Yes | Custom verification token |
-| `NGROK_AUTH_TOKEN` | Dev | ngrok authentication token |
-| `DASHBOARD_SECRET_TOKEN` | Yes | Must match backend |
-
-See `.env.example` in each subproject for the full list.
-
----
-
-## Security
-
-- All credentials loaded from environment variables
-- Secret redaction in logs
-- Webhook signature validation (Meta X-Hub-Signature-256)
-- Pre-commit secret scanning with Gitleaks
-- CORS restricted in production
-- Constant-time token comparison for dashboard auth
-- No secrets in source code, tests, or documentation
-
-See [SECURITY.md](SECURITY.md) for the full security policy.
-
----
-
-## Testing
-
-```bash
-# Backend tests
-cd backend-ai/backend
-pytest -v
-
-# WhatsApp integration tests
-cd whatsapp-integration
-pytest -v
-```
-
-All tests run offline — no API keys required.
-
----
-
-## Medical Safety Disclaimer
-
-Shifa AI is a **triage assistant, not a doctor**. It classifies symptom urgency and provides general guidance. It does NOT diagnose diseases or prescribe treatment. For any medical emergency, contact your local emergency services immediately.
-
-Camera-derived vital estimates (heart rate, respiration rate) are **experimental** and must not be treated as clinical measurements.
-
----
-
-## License
-
-This project is provided for educational and development purposes. See [SECURITY.md](SECURITY.md) for responsible disclosure information.
+## Prototype limits (roadmap)
+- The transport fleet and hospital coordinates are demo data. The next step is partnerships with ambulance fleets and the InDrive/Uber business APIs.
+- The prototype stores data in SQLite. Production would use PostgreSQL with data kept in the UAE, following UAE health-data rules.
+- Shifa AI is **not a doctor** and does not replace emergency services.
