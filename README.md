@@ -54,7 +54,23 @@ Without `GEMINI_API_KEY` the app uses a rule-based triage engine, so the demo wo
 3. Fill in `GEMINI_API_KEY` (free key from https://aistudio.google.com/apikey). The Twilio variables are optional.
 4. Click Deploy. You get a URL like `https://shifa-ai.onrender.com`.
 
-## Connect real WhatsApp (Twilio sandbox, optional)
+## Connect real WhatsApp: Meta WhatsApp Cloud API (recommended, free)
+The test number's verification code arrives **on WhatsApp**, so this works with Pakistani numbers.
+1. Go to developers.facebook.com, log in with Facebook, and choose **My Apps → Create App** with the use case "Connect with customers through WhatsApp".
+2. Open **WhatsApp → API Setup**:
+   - Copy the **Temporary access token** and the **Phone number ID**.
+   - Under **To**, add your own WhatsApp number. The verification code arrives on WhatsApp.
+   - Click **Send message** so the hello_world message reaches your phone.
+3. Open **WhatsApp → Configuration → Webhook → Edit**:
+   - Callback URL: `https://<your-render-url>/meta-webhook`
+   - Verify token: `shifa-verify`
+   - Click **Verify and save**, then under **Webhook fields** subscribe to **messages**.
+4. In Render, set `META_WA_TOKEN`, `META_PHONE_NUMBER_ID` and `META_VERIFY_TOKEN=shifa-verify`. `META_APP_SECRET` (App settings → Basic) is optional and turns on signature checking.
+5. Reply to the test number on WhatsApp with text, a voice note or a location.
+
+The temporary token expires after 24 hours. For a permanent token, go to Business Settings → System users → Add, assign the app, then **Generate token** with `whatsapp_business_messaging` and `whatsapp_business_management`.
+
+## Connect real WhatsApp: Twilio sandbox (alternative)
 1. In the Twilio console, go to **Messaging → Try it out → WhatsApp sandbox** and join the sandbox from your phone.
 2. Set "When a message comes in" to `https://<your-render-url>/whatsapp` (POST).
 3. In Render, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `PUBLIC_BASE_URL=https://<your-render-url>`. Setting `PUBLIC_BASE_URL` turns on Twilio signature checking.
@@ -69,7 +85,8 @@ Voice notes, location sharing and ER-confirmation messages all work over WhatsAp
 | `DEFAULT_REGION` | Optional. `AE` or `PK`, used when the country can't be detected (for example in the web chat before a location is shared). |
 | `SHIFA_ENC_KEY` | Encryption key. Render generates it automatically. |
 | `DASHBOARD_PIN` | Optional. Protects the dashboard; open it as `/dashboard?pin=XXXX`. |
-| `TWILIO_*`, `PUBLIC_BASE_URL` | WhatsApp integration. |
+| `META_WA_TOKEN`, `META_PHONE_NUMBER_ID`, `META_VERIFY_TOKEN`, `META_APP_SECRET` | Meta WhatsApp Cloud API integration. |
+| `TWILIO_*`, `PUBLIC_BASE_URL` | Twilio WhatsApp integration (alternative). |
 
 ## Prototype limits (roadmap)
 - The transport fleet and hospital coordinates are demo data (approximate). The next step is partnerships with ambulance fleets and the InDrive/Uber business APIs.

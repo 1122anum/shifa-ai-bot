@@ -9,13 +9,19 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
-      - key: EMERGENCY_NUMBER
-        value: "998"
       - key: SHIFA_ENC_KEY
         generateValue: true
       - key: GEMINI_API_KEY
         sync: false
       - key: DASHBOARD_PIN
+        sync: false
+      - key: META_WA_TOKEN
+        sync: false
+      - key: META_PHONE_NUMBER_ID
+        sync: false
+      - key: META_VERIFY_TOKEN
+        value: shifa-verify
+      - key: META_APP_SECRET
         sync: false
       - key: TWILIO_ACCOUNT_SID
         sync: false

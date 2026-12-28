@@ -41,6 +41,7 @@ import requests
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from dotenv import load_dotenv
 from starlette.applications import Starlette
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -60,6 +61,12 @@ TWILIO_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
 TWILIO_FROM = os.getenv("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886").strip()
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
 DASHBOARD_PIN = os.getenv("DASHBOARD_PIN", "").strip()
+# Meta WhatsApp Cloud API (alternative to Twilio — verification code arrives on WhatsApp, works in Pakistan)
+META_TOKEN = os.getenv("META_WA_TOKEN", "").strip()
+META_PHONE_ID = os.getenv("META_PHONE_NUMBER_ID", "").strip()
+META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "shifa-verify").strip()
+META_APP_SECRET = os.getenv("META_APP_SECRET", "").strip()
+META_GRAPH = "https://graph.facebook.com/" + os.getenv("META_GRAPH_VERSION", "v25.0").strip()
 
 RISK_ORDER = {"ROUTINE": 0, "HIGH": 1, "CRITICAL": 2}
 RISK_NAMES = {v: k for k, v in RISK_ORDER.items()}
@@ -293,7 +300,8 @@ def eta_minutes(dist_km: float) -> int:
 ROMAN_HINTS = set(
     "mujhe mera meri mere hai hain ho raha rahi rahe dard saans nahi nahin bhai kya mein sar pait pet "
     "bukhar khoon behosh seene seena jal gaya gayi kar ki ka ke aur bahut bohat ammi abbu beta beti "
-    "chot gir gira giri ulti chakkar hosh zor bacha bachi wala wali madad jaldi".split()
+    "chot gir gira giri ulti chakkar hosh zor bacha bachi wala wali madad jaldi haan han nahi bhej bhejo "
+    "karo karein raha hum hun ammi abba bhai behan ji".split()
 )
 
 
@@ -767,8 +775,32 @@ def er_prealert_agent(uid: str, channel: str, tri: dict, plan: dict, loc: dict) 
 
 
 # ───────────────────────────── Notifications ─────────────────────────────
+def meta_send(to: str, text: str):
+    """Send a WhatsApp text via Meta Cloud API (to = digits only, e.g. 923001234567)."""
+    if not (META_TOKEN and META_PHONE_ID):
+        return
+    for i in range(0, len(text), 4000):  # WhatsApp text limit is 4096 chars
+        try:
+            r = requests.post(
+                f"{META_GRAPH}/{META_PHONE_ID}/messages",
+                headers={"Authorization": f"Bearer {META_TOKEN}"},
+                json={"messaging_product": "whatsapp", "recipient_type": "individual", "to": to,
+                      "type": "text", "text": {"body": text[i:i + 4000], "preview_url": False}},
+                timeout=15,
+            )
+            if r.status_code >= 400:
+                log.warning("Meta send failed %s: %s", r.status_code, r.text[:300])
+        except Exception as e:
+            log.warning("Meta send error: %s", e)
+
+
 def notify_patient(uid: str, channel: str, text: str):
     db_exec("INSERT INTO outbox (uid,data,created) VALUES (?,?,?)", (uid, enc(text), time.time()))
+    if channel == "meta":
+        phone = get_session(uid).get("phone", "")
+        if phone:
+            meta_send(phone.lstrip("+"), text)
+        return
     if channel == "whatsapp" and TWILIO_SID and TWILIO_TOKEN:
         phone = get_session(uid).get("phone")
         if phone:
@@ -789,6 +821,16 @@ NO = {"nahi", "nahin", "na", "no", "n", "mat", "نہیں", "نہ"}
 RESET = {"reset", "new", "naya", "start", "hi", "hello", "salam", "assalam o alaikum", "aoa", "سلام"}
 RIDE = {"gaari", "gari", "ride", "گاڑی"}
 HOSP = {"hospital", "hospitals", "haspatal", "haspataal", "aspatal", "ہسپتال", "اسپتال"}
+
+
+def _is(norm: str, words: set) -> bool:
+    """Short replies like "haan bhej do" / "ji haan jaldi" / "no thanks" count as commands."""
+    if norm in words:
+        return True
+    toks = norm.split()
+    if words is YES and any(t in NO for t in toks):  # "ji nahi" is a NO
+        return False
+    return 0 < len(toks) <= 4 and (toks[0] in words or (len(toks) > 1 and toks[1] in words and toks[0] in {"ji", "jee", "g"}))
 
 
 def _norm(text: str) -> str:
@@ -863,7 +905,8 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
     text = (text or "").strip()
     norm = _norm(text)
     loc = resolve_location(text, lat, lon)
-    if text and norm not in YES | NO | RIDE | HOSP and not (loc and len(norm.split()) <= 3):
+    is_cmd = any(_is(norm, w) for w in (YES, NO, RIDE, HOSP))
+    if text and not is_cmd and not (loc and len(norm.split()) <= 3):
         s["lang"] = detect_lang(text)  # short commands keep the earlier language
     lang = s.get("lang", "roman")
     if loc:
@@ -911,7 +954,7 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
 
     # Human approval #1: waiting for YES / NO
     if state == "awaiting_approval":
-        if norm in YES or norm in RIDE:
+        if _is(norm, YES) or _is(norm, RIDE):
             audit(uid, "patient_approved")
             if s.get("location"):
                 msg = dispatch(uid, channel, s, lang)
@@ -920,7 +963,7 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
             s["state"] = "awaiting_location"
             save_session(uid, s)
             return [t("ask_location", lang)]
-        if norm in NO:
+        if _is(norm, NO):
             audit(uid, "patient_declined")
             s["state"] = "idle"
             save_session(uid, s)
@@ -1071,6 +1114,89 @@ async def whatsapp_webhook(request: Request):
     return Response(twiml, media_type="application/xml")
 
 
+
+# ── Meta WhatsApp Cloud API webhook ──────────────────────────────────────
+_seen_ids: list = []
+
+
+def _meta_download_media(media_id: str):
+    try:
+        h = {"Authorization": f"Bearer {META_TOKEN}"}
+        info = requests.get(f"{META_GRAPH}/{media_id}", headers=h, timeout=15).json()
+        r = requests.get(info["url"], headers=h, timeout=25)
+        r.raise_for_status()
+        if len(r.content) > 8_000_000:
+            return None
+        return ((info.get("mime_type") or "audio/ogg").split(";")[0], r.content)
+    except Exception as e:
+        log.warning("Meta media download failed: %s", e)
+        return None
+
+
+def _meta_process(msg: dict):
+    """Runs after the webhook has already answered 200 (Meta expects a fast reply)."""
+    wa_id = msg.get("from", "")
+    mtype = msg.get("type")
+    text, lat, lon, audio = "", None, None, None
+    if mtype == "text":
+        text = msg.get("text", {}).get("body", "")
+    elif mtype in ("audio", "voice"):
+        audio = _meta_download_media(msg.get(mtype, {}).get("id", ""))
+        if audio is None:
+            meta_send(wa_id, "🎤 Voice note download nahi ho saka. Dobara bhejein ya likh dein.")
+            return
+    elif mtype == "location":
+        loc = msg.get("location", {})
+        lat, lon = loc.get("latitude"), loc.get("longitude")
+    elif mtype == "interactive":
+        it = msg.get("interactive", {})
+        text = (it.get("button_reply") or it.get("list_reply") or {}).get("title", "")
+    elif mtype == "button":
+        text = msg.get("button", {}).get("text", "")
+    else:
+        meta_send(wa_id, "Shifa AI text, voice note aur location samajhta hai. Apna masla likh kar ya bol kar bhejein.")
+        return
+    replies = handle_message("meta", wa_id, text, lat, lon, audio, "+" + wa_id)
+    for r in replies:
+        meta_send(wa_id, r)
+
+
+async def meta_verify(request: Request):
+    q = request.query_params
+    if q.get("hub.mode") == "subscribe" and q.get("hub.verify_token") == META_VERIFY_TOKEN:
+        return Response(q.get("hub.challenge", ""), media_type="text/plain")
+    return Response("verification failed", status_code=403)
+
+
+async def meta_webhook(request: Request):
+    raw = await request.body()
+    if META_APP_SECRET:
+        sig = request.headers.get("X-Hub-Signature-256", "")
+        expected = "sha256=" + hmac.new(META_APP_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return Response("invalid signature", status_code=403)
+    try:
+        payload = json.loads(raw or b"{}")
+    except ValueError:
+        return Response("bad json", status_code=400)
+    msgs = []
+    for entry in payload.get("entry", []):
+        for ch in entry.get("changes", []):
+            for m in ch.get("value", {}).get("messages", []) or []:
+                mid = m.get("id")
+                if mid in _seen_ids:  # Meta may deliver the same message twice
+                    continue
+                _seen_ids.append(mid)
+                del _seen_ids[:-500]
+                msgs.append(m)
+
+    async def work():
+        for m in msgs:
+            await run_in_threadpool(_meta_process, m)
+
+    return Response("ok", background=BackgroundTask(work))
+
+
 async def sim_message(request: Request):
     body = await request.json()
     sid = str(body.get("sid") or "")[:64] or "anon"
@@ -1140,7 +1266,8 @@ async def events(request: Request):
 
 async def health(request: Request):
     return JSONResponse({"ok": True, "llm": f"gemini:{GEMINI_MODEL}" if GEMINI_API_KEY else "rules-fallback",
-                         "whatsapp": bool(TWILIO_SID),
+                         "whatsapp": bool(TWILIO_SID) or bool(META_TOKEN and META_PHONE_ID),
+                         "whatsapp_twilio": bool(TWILIO_SID), "whatsapp_meta": bool(META_TOKEN and META_PHONE_ID),
                          "regions": {k: {"ambulance": v["primary"], "others": v["others"]} for k, v in REGIONS.items()}})
 
 
@@ -1325,6 +1452,8 @@ app = Starlette(
         Route("/dashboard", page_dashboard),
         Route("/health", health),
         Route("/whatsapp", whatsapp_webhook, methods=["POST"]),
+        Route("/meta-webhook", meta_verify, methods=["GET"]),
+        Route("/meta-webhook", meta_webhook, methods=["POST"]),
         Route("/api/sim/message", sim_message, methods=["POST"]),
         Route("/api/sim/poll", sim_poll),
         Route("/api/alerts", api_alerts),
