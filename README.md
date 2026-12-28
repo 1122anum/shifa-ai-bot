@@ -2,12 +2,13 @@
 
 WhatsApp-native, multi-agent emergency triage, transport dispatch and hospital ER pre-alert, built to save the Golden Hour.
 Prototype for the **Create AI Agents Championship** (Dubai Chamber), category **Best Societal AI Agent**.
+It works in **🇦🇪 UAE** and **🇵🇰 Pakistan**.
 
 ## Agents
 | Agent | What it does |
 |---|---|
 | 1. Patient Triage Agent | Understands Urdu, Roman Urdu and English (text or voice note) and sets the risk level: **Critical / High / Routine**. Gives safe first-aid steps. |
-| 2. Logistics & Transport Agent | Finds the nearest ER and the nearest ambulance or ride partner, with an ETA. *Simulated in the prototype.* |
+| 2. Logistics & Transport Agent | Works out the country from the patient's location or phone code. It shows that country's ambulance number and the 3 nearest emergency hospitals, then picks the nearest ambulance or ride partner with an ETA. *Transport is simulated in the prototype.* |
 | 3. ER Pre-Alert Agent | Sends a live alert to the hospital dashboard before the patient arrives. |
 
 ## How the agent is designed (championship framework)
@@ -16,12 +17,26 @@ Prototype for the **Create AI Agents Championship** (Dubai Chamber), category **
 - **Human approval #1:** nothing is dispatched until the patient or a bystander replies **HAAN / YES**.
 - **Human approval #2:** ER staff must **Accept**, **Divert** (ER full) or **Close** each alert.
 - **Checks:**
-  - Every emergency reply starts with "call **998**".
+  - Every emergency reply starts with the right emergency number: **998** in the UAE, **1122** in Pakistan.
   - Red-flag keywords set a minimum risk level that the LLM cannot lower.
   - Low-confidence answers are moved up one risk level.
   - Medicine names and doses are removed from replies.
   - Every reply ends with a disclaimer.
 - **Privacy:** sessions, alerts and the audit log are encrypted with AES-256-GCM. Phone numbers are stored only inside encrypted records, and patients are identified by an HMAC pseudonym.
+
+## Voice notes 🎤
+- **WhatsApp:** the patient sends a normal voice note. Gemini writes out what was said (Urdu, Punjabi, Pashto, Sindhi and Arabic come out as Roman Urdu), the reply starts with "🎤 Aapne kaha: …", and the case then goes through the same triage. A voice "haan" or a spoken area name also works.
+- **Web chat (`/chat`):** tap 🎤, speak, then tap again to send (up to 60 seconds). The recording is sent as a WAV file to Gemini.
+- **Without `GEMINI_API_KEY`:** the web chat uses the browser's own speech-to-text (Chrome / Android, Urdu `ur-PK`), so the demo still works. WhatsApp voice notes need the Gemini key.
+
+## Countries supported
+| Country | How it is detected | Ambulance number | Other helplines | Cities with hospital data |
+|---|---|---|---|---|
+| 🇦🇪 UAE | location inside the UAE, or a +971 phone number | **998** | Police 999 · Civil Defence 997 | Dubai, Sharjah, Abu Dhabi |
+| 🇵🇰 Pakistan | location inside Pakistan, or a +92 phone number | **1122** (Rescue) | Edhi 115 · Chhipa 1020 · Aman/SIEHS 1021 (Karachi) | Karachi, Lahore, Islamabad, Rawalpindi, Peshawar, Quetta, Faisalabad, Multan, Hyderabad |
+
+If the country is not known yet, replies show both numbers: "998 (UAE) / 1122 (Pakistan)".
+Send **HOSPITAL**, or share your location, to see the nearest emergency hospitals.
 
 ## Run locally
 ```bash
@@ -51,12 +66,12 @@ Voice notes, location sharing and ER-confirmation messages all work over WhatsAp
 |---|---|
 | `GEMINI_API_KEY` | Gemini key for LLM triage and voice notes. If empty, rule-based triage is used. |
 | `GEMINI_MODEL` | Model name. Default `gemini-2.5-flash`. |
-| `EMERGENCY_NUMBER` | Emergency number shown in replies. Default `998` (UAE ambulance). Use `1122` for Pakistan. |
+| `DEFAULT_REGION` | Optional. `AE` or `PK`, used when the country can't be detected (for example in the web chat before a location is shared). |
 | `SHIFA_ENC_KEY` | Encryption key. Render generates it automatically. |
 | `DASHBOARD_PIN` | Optional. Protects the dashboard; open it as `/dashboard?pin=XXXX`. |
 | `TWILIO_*`, `PUBLIC_BASE_URL` | WhatsApp integration. |
 
 ## Prototype limits (roadmap)
-- The transport fleet and hospital coordinates are demo data. The next step is partnerships with ambulance fleets and the InDrive/Uber business APIs.
+- The transport fleet and hospital coordinates are demo data (approximate). The next step is partnerships with ambulance fleets and the InDrive/Uber business APIs.
 - The prototype stores data in SQLite. Production would use PostgreSQL with data kept in the UAE, following UAE health-data rules.
 - Shifa AI is **not a doctor** and does not replace emergency services.

@@ -53,7 +53,7 @@ log = logging.getLogger("shifa")
 # ─────────────────────────────── Config ────────────────────────────────
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
-EMERGENCY_NUMBER = os.getenv("EMERGENCY_NUMBER", "998").strip()  # UAE ambulance
+DEFAULT_REGION = os.getenv("DEFAULT_REGION", "").strip().upper()  # "AE", "PK" or "" (auto)
 DB_PATH = os.getenv("DB_PATH", "shifa.db")
 TWILIO_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
 TWILIO_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
@@ -171,35 +171,110 @@ def public_alert(a: dict) -> dict:
 
 
 # ───────────────────── Reference data (demo, approximate) ─────────────────
-# Approximate coordinates for demo purposes only.
+# Emergency numbers (verified: u.ae for UAE; Rescue 1122 / Edhi / Chhipa / SIEHS for Pakistan).
+REGIONS = {
+    "AE": {"name": "UAE", "flag": "🇦🇪", "primary": "998", "label": "Ambulance 998",
+           "others": "Police 999 · Civil Defence 997", "bbox": (22.5, 26.5, 51.0, 56.6)},
+    "PK": {"name": "Pakistan", "flag": "🇵🇰", "primary": "1122", "label": "Rescue 1122",
+           "others": "Edhi 115 · Chhipa 1020 · Aman/SIEHS 1021 (Karachi)", "bbox": (23.5, 37.2, 60.8, 77.9)},
+}
+UNKNOWN_NUMBER = "998 (UAE) / 1122 (Pakistan)"
+
+# Hospitals with 24/7 emergency departments. Coordinates are approximate (demo data).
 HOSPITALS = [
-    {"name": "Rashid Hospital (Trauma Centre)", "area": "Oud Metha", "lat": 25.2365, "lon": 55.3164},
-    {"name": "Dubai Hospital", "area": "Deira", "lat": 25.2836, "lon": 55.3212},
-    {"name": "Mediclinic City Hospital", "area": "Dubai Healthcare City", "lat": 25.2302, "lon": 55.3230},
-    {"name": "Aster Hospital Mankhool", "area": "Mankhool", "lat": 25.2470, "lon": 55.2920},
-    {"name": "Saudi German Hospital", "area": "Al Barsha", "lat": 25.0985, "lon": 55.1830},
-    {"name": "Al Zahra Hospital", "area": "Al Barsha", "lat": 25.1137, "lon": 55.1960},
+    # UAE
+    {"name": "Rashid Hospital (Trauma Centre)", "city": "Dubai", "region": "AE", "lat": 25.2365, "lon": 55.3164},
+    {"name": "Dubai Hospital", "city": "Dubai", "region": "AE", "lat": 25.2836, "lon": 55.3212},
+    {"name": "Mediclinic City Hospital", "city": "Dubai", "region": "AE", "lat": 25.2302, "lon": 55.3230},
+    {"name": "Aster Hospital Mankhool", "city": "Dubai", "region": "AE", "lat": 25.2470, "lon": 55.2920},
+    {"name": "Saudi German Hospital", "city": "Dubai", "region": "AE", "lat": 25.0985, "lon": 55.1830},
+    {"name": "Al Zahra Hospital", "city": "Dubai", "region": "AE", "lat": 25.1137, "lon": 55.1960},
+    {"name": "Al Qassimi Hospital", "city": "Sharjah", "region": "AE", "lat": 25.3497, "lon": 55.4106},
+    {"name": "Sheikh Khalifa Medical City", "city": "Abu Dhabi", "region": "AE", "lat": 24.4740, "lon": 54.3740},
+    # Pakistan — Karachi
+    {"name": "Jinnah Postgraduate Medical Centre (JPMC)", "city": "Karachi", "region": "PK", "lat": 24.8516, "lon": 67.0440},
+    {"name": "Civil Hospital Karachi", "city": "Karachi", "region": "PK", "lat": 24.8597, "lon": 67.0105},
+    {"name": "Aga Khan University Hospital", "city": "Karachi", "region": "PK", "lat": 24.8927, "lon": 67.0746},
+    {"name": "Liaquat National Hospital", "city": "Karachi", "region": "PK", "lat": 24.8930, "lon": 67.0700},
+    {"name": "Indus Hospital Korangi", "city": "Karachi", "region": "PK", "lat": 24.8270, "lon": 67.1310},
+    {"name": "Abbasi Shaheed Hospital", "city": "Karachi", "region": "PK", "lat": 24.9235, "lon": 67.0330},
+    # Lahore
+    {"name": "Mayo Hospital", "city": "Lahore", "region": "PK", "lat": 31.5755, "lon": 74.3125},
+    {"name": "Services Hospital", "city": "Lahore", "region": "PK", "lat": 31.5410, "lon": 74.3380},
+    {"name": "Jinnah Hospital Lahore", "city": "Lahore", "region": "PK", "lat": 31.4840, "lon": 74.2990},
+    {"name": "Lahore General Hospital", "city": "Lahore", "region": "PK", "lat": 31.4630, "lon": 74.3370},
+    # Islamabad / Rawalpindi
+    {"name": "PIMS Hospital", "city": "Islamabad", "region": "PK", "lat": 33.7030, "lon": 73.0510},
+    {"name": "Federal Government Polyclinic", "city": "Islamabad", "region": "PK", "lat": 33.7180, "lon": 73.0870},
+    {"name": "Holy Family Hospital", "city": "Rawalpindi", "region": "PK", "lat": 33.6440, "lon": 73.0760},
+    {"name": "Benazir Bhutto Hospital", "city": "Rawalpindi", "region": "PK", "lat": 33.6270, "lon": 73.0710},
+    # Peshawar, Quetta, Faisalabad, Multan, Hyderabad
+    {"name": "Lady Reading Hospital", "city": "Peshawar", "region": "PK", "lat": 34.0080, "lon": 71.5780},
+    {"name": "Hayatabad Medical Complex", "city": "Peshawar", "region": "PK", "lat": 33.9920, "lon": 71.4350},
+    {"name": "Civil Hospital Quetta", "city": "Quetta", "region": "PK", "lat": 30.1960, "lon": 67.0090},
+    {"name": "Allied Hospital", "city": "Faisalabad", "region": "PK", "lat": 31.4420, "lon": 73.0790},
+    {"name": "Nishtar Hospital", "city": "Multan", "region": "PK", "lat": 30.2040, "lon": 71.4550},
+    {"name": "Liaquat University Hospital", "city": "Hyderabad", "region": "PK", "lat": 25.3870, "lon": 68.3700},
 ]
 
 AREAS = {
+    # UAE
     "al quoz": (25.1400, 55.2300), "quoz": (25.1400, 55.2300), "deira": (25.2700, 55.3100),
     "bur dubai": (25.2550, 55.2950), "karama": (25.2440, 55.3030), "satwa": (25.2240, 55.2750),
     "jebel ali": (25.0100, 55.1150), "sonapur": (25.2650, 55.4300), "muhaisnah": (25.2650, 55.4300),
     "al barsha": (25.1100, 55.2000), "barsha": (25.1100, 55.2000), "marina": (25.0800, 55.1400),
     "jlt": (25.0700, 55.1450), "international city": (25.1650, 55.4100), "qusais": (25.2800, 55.3800),
-    "al qusais": (25.2800, 55.3800), "jvc": (25.0600, 55.2100), "downtown": (25.1970, 55.2740),
+    "jvc": (25.0600, 55.2100), "downtown": (25.1970, 55.2740), "dubai": (25.2048, 55.2708),
+    "sharjah": (25.3463, 55.4209), "ajman": (25.4052, 55.5136), "abu dhabi": (24.4539, 54.3773),
+    # Pakistan
+    "karachi": (24.8607, 67.0011), "clifton": (24.8138, 67.0300), "gulshan e iqbal": (24.9180, 67.0971),
+    "gulshan": (24.9180, 67.0971), "gulistan e johar": (24.9200, 67.1300), "korangi": (24.8300, 67.1300),
+    "north nazimabad": (24.9400, 67.0400), "nazimabad": (24.9100, 67.0300), "orangi": (24.9500, 66.9900),
+    "malir": (24.8900, 67.2000), "lyari": (24.8600, 66.9900), "lahore": (31.5204, 74.3587),
+    "gulberg": (31.5100, 74.3450), "johar town": (31.4690, 74.2720), "model town": (31.4840, 74.3240),
+    "islamabad": (33.6844, 73.0479), "rawalpindi": (33.5651, 73.0169), "pindi": (33.5651, 73.0169),
+    "peshawar": (34.0151, 71.5249), "hayatabad": (33.9850, 71.4300), "quetta": (30.1798, 66.9750),
+    "faisalabad": (31.4504, 73.1350), "multan": (30.1575, 71.5249), "hyderabad": (25.3960, 68.3578),
 }
+_CITIES = {"dubai", "sharjah", "ajman", "abu dhabi", "karachi", "lahore", "islamabad", "rawalpindi", "pindi",
+           "peshawar", "quetta", "faisalabad", "multan", "hyderabad"}
+# Specific areas first ("Gulshan Karachi" → Gulshan), longer names first ("north nazimabad" before "nazimabad")
+_AREA_ORDER = sorted(AREAS, key=lambda n: (n in _CITIES, -len(n)))
 DEMO_LOCATION = {"lat": 25.1400, "lon": 55.2300, "label": "Al Quoz (demo location)"}
 
-FLEET = [  # SIMULATED partner fleet
-    {"id": "AMB-101", "type": "Ambulance", "lat": 25.1500, "lon": 55.2400},
-    {"id": "AMB-204", "type": "Ambulance", "lat": 25.2600, "lon": 55.3150},
-    {"id": "AMB-318", "type": "Ambulance", "lat": 25.0900, "lon": 55.1600},
-    {"id": "AMB-422", "type": "Ambulance", "lat": 25.2700, "lon": 55.4100},
-    {"id": "RIDE-07", "type": "Ride (InDrive/Uber partner)", "lat": 25.1380, "lon": 55.2280},
-    {"id": "RIDE-12", "type": "Ride (InDrive/Uber partner)", "lat": 25.2450, "lon": 55.3000},
-    {"id": "RIDE-19", "type": "Ride (InDrive/Uber partner)", "lat": 25.0750, "lon": 55.1420},
-]
+
+def _build_fleet():
+    """SIMULATED partner fleet: one ambulance + one ride near every hospital."""
+    fleet = []
+    for i, h in enumerate(HOSPITALS, 1):
+        amb = "Ambulance (DCAS partner)" if h["region"] == "AE" else "Ambulance (Rescue/Edhi partner)"
+        ride = "Ride (Careem/Uber partner)" if h["region"] == "AE" else "Ride (InDrive partner)"
+        fleet.append({"id": f"AMB-{h['region']}{i:02d}", "type": amb, "kind": "ambulance", "region": h["region"],
+                      "lat": h["lat"] + 0.012, "lon": h["lon"] + 0.010})
+        fleet.append({"id": f"RIDE-{h['region']}{i:02d}", "type": ride, "kind": "ride", "region": h["region"],
+                      "lat": h["lat"] - 0.015, "lon": h["lon"] + 0.012})
+    return fleet
+
+
+FLEET = _build_fleet()
+
+
+def region_of(lat=None, lon=None, phone: str | None = None) -> str | None:
+    if lat is not None and lon is not None:
+        for code, r in REGIONS.items():
+            a, b, c, d = r["bbox"]
+            if a <= lat <= b and c <= lon <= d:
+                return code
+    p = (phone or "").replace("whatsapp:", "").replace(" ", "")
+    if p.startswith("+92"):
+        return "PK"
+    if p.startswith("+971"):
+        return "AE"
+    return DEFAULT_REGION if DEFAULT_REGION in REGIONS else None
+
+
+def number_for(region: str | None) -> str:
+    return REGIONS[region]["primary"] if region in REGIONS else UNKNOWN_NUMBER
 
 
 def km(a_lat, a_lon, b_lat, b_lon) -> float:
@@ -259,9 +334,9 @@ T = {  # system messages in 3 languages
         "ur": "قریبی کلینک سے رابطہ کریں۔ حالت بگڑے تو دوبارہ لکھیں یا *{num}* پر کال کریں۔ گاڑی چاہیے تو *گاڑی* لکھیں۔",
     },
     "ask_location": {
-        "en": "📍 Please share your location (📎 → Location), or type your area name (e.g. Al Quoz, Deira).",
-        "roman": "📍 Apni location share karein (📎 → Location), ya area ka naam likhein (jaise Al Quoz, Deira).",
-        "ur": "📍 اپنی لوکیشن شیئر کریں (📎 ← Location)، یا علاقے کا نام لکھیں (جیسے Al Quoz، Deira)۔",
+        "en": "📍 Please share your location (📎 → Location), or type your area name (e.g. Gulshan Karachi, Lahore, Al Quoz Dubai).",
+        "roman": "📍 Apni location share karein (📎 → Location), ya area ka naam likhein (jaise Gulshan Karachi, Lahore, Al Quoz Dubai).",
+        "ur": "📍 اپنی لوکیشن شیئر کریں (📎 ← Location)، یا علاقے کا نام لکھیں (جیسے Gulshan Karachi، Lahore، Al Quoz Dubai)۔",
     },
     "dispatched": {
         "en": "✅ *{vehicle}* ({vtype}) is on the way — ETA ~*{eta} min*.\n🏥 *{hospital}* ER has been alerted; staff will confirm.\nKeep your phone close. If it gets worse, call *{num}*.",
@@ -289,9 +364,39 @@ T = {  # system messages in 3 languages
         "ur": "📝 آپ کی معلومات ہسپتال کو بھیج دی گئیں۔ مدد راستے میں ہے۔",
     },
     "welcome": {
-        "en": "👋 *Shifa AI* — emergency help on WhatsApp.\nDescribe the problem (text or voice note), e.g. \"my father has chest pain\".\nIn a life-threatening emergency, call *{num}* first.",
-        "roman": "👋 *Shifa AI* — WhatsApp par emergency madad.\nMasla likhein ya voice note bhejein, jaise \"abbu ke seene mein dard hai\".\nJaan ka khatra ho to pehle *{num}* call karein.",
-        "ur": "👋 *شفا AI* — واٹس ایپ پر ایمرجنسی مدد۔\nمسئلہ لکھیں یا وائس نوٹ بھیجیں۔ جان کا خطرہ ہو تو پہلے *{num}* پر کال کریں۔",
+        "en": "👋 *Shifa AI* — emergency help on WhatsApp (UAE 🇦🇪 & Pakistan 🇵🇰).\nDescribe the problem (text or voice note), e.g. \"my father has chest pain\".\nType *HOSPITAL* to see the nearest emergency hospitals.\nIn a life-threatening emergency, call *{num}* first.",
+        "roman": "👋 *Shifa AI* — WhatsApp par emergency madad (UAE 🇦🇪 aur Pakistan 🇵🇰).\nMasla likhein ya voice note bhejein, jaise \"abbu ke seene mein dard hai\".\nKareebi hospital dekhne ke liye *HOSPITAL* likhein.\nJaan ka khatra ho to pehle *{num}* call karein.",
+        "ur": "👋 *شفا AI* — واٹس ایپ پر ایمرجنسی مدد (UAE 🇦🇪 اور پاکستان 🇵🇰)۔\nمسئلہ لکھیں یا وائس نوٹ بھیجیں۔ قریبی ہسپتال دیکھنے کے لیے *HOSPITAL* لکھیں۔\nجان کا خطرہ ہو تو پہلے *{num}* پر کال کریں۔",
+    },
+    "others": {
+        "en": "📞 Other helplines: {others}",
+        "roman": "📞 Doosre numbers: {others}",
+        "ur": "📞 دیگر نمبر: {others}",
+    },
+    "nearby": {
+        "en": "🏥 *Nearest emergency hospitals* ({flag} {country}):",
+        "roman": "🏥 *Kareebi emergency hospitals* ({flag} {country}):",
+        "ur": "🏥 *قریبی ایمرجنسی ہسپتال* ({flag} {country}):",
+    },
+    "location_ok": {
+        "en": "📍 Location received — {flag} *{country}*. Ambulance: *{num}*.",
+        "roman": "📍 Location mil gayi — {flag} *{country}*. Ambulance: *{num}*.",
+        "ur": "📍 لوکیشن مل گئی — {flag} *{country}*۔ ایمبولینس: *{num}*۔",
+    },
+    "no_region": {
+        "en": "Shifa AI currently covers the UAE and Pakistan. In an emergency, call your local emergency number.",
+        "roman": "Shifa AI abhi UAE aur Pakistan mein kaam karta hai. Emergency mein apne mulk ka emergency number call karein.",
+        "ur": "شفا AI ابھی UAE اور پاکستان میں کام کرتا ہے۔ ایمرجنسی میں اپنے ملک کا نمبر ملائیں۔",
+    },
+    "voice_failed": {
+        "en": "🎤 Sorry, I couldn't understand the voice note. Please send it again or type it. Emergency: *{num}*.",
+        "roman": "🎤 Voice note samajh nahi aaya. Dobara bhejein ya likh dein. Emergency: *{num}*.",
+        "ur": "🎤 وائس نوٹ سمجھ نہیں آیا۔ دوبارہ بھیجیں یا لکھ دیں۔ ایمرجنسی: *{num}*۔",
+    },
+    "voice_heard": {
+        "en": "🎤 You said: _\"{text}\"_",
+        "roman": "🎤 Aapne kaha: _\"{text}\"_",
+        "ur": "🎤 آپ نے کہا: _\"{text}\"_",
     },
     "voice_unavailable": {
         "en": "🎤 Voice notes aren't enabled on this demo. Please type the symptoms. Emergency: *{num}*.",
@@ -306,9 +411,9 @@ T = {  # system messages in 3 languages
 }
 
 
-def t(key: str, lang: str, **kw) -> str:
+def t(key: str, lang: str, region: str | None = None, **kw) -> str:
     msg = T[key].get(lang) or T[key]["roman"]
-    return msg.format(num=EMERGENCY_NUMBER, **kw)
+    return msg.format(num=number_for(region), **kw)
 
 
 # ─────────────────────── Checks: red-flag safety floor ────────────────────
@@ -398,7 +503,7 @@ DOSE_PATTERN = re.compile(
 
 
 # ─────────────────────── Agent 1: Patient Triage Agent ───────────────────
-TRIAGE_SYSTEM = f"""You are the Triage Agent of Shifa AI, an emergency-support assistant on WhatsApp in Dubai (UAE).
+TRIAGE_SYSTEM = f"""You are the Triage Agent of Shifa AI, an emergency-support assistant on WhatsApp for the UAE and Pakistan.
 GOAL: decide how urgent the situation is and give safe, simple first-aid guidance.
 RULES (must follow):
 - You are NOT a doctor. Never give a diagnosis as fact. Never name medicines or give doses.
@@ -406,7 +511,7 @@ RULES (must follow):
   seizures, severe bleeding, poisoning), HIGH (needs a doctor within hours: burns, fractures, moderate
   bleeding, high fever in infants, pregnancy pain), ROUTINE (minor: cold, mild headache, small cuts).
 - If unsure, choose the HIGHER risk level and lower confidence.
-- first_aid_steps: max 4 short, standard lay first-aid steps (like Red Crescent guidance).
+- first_aid_steps: max 4 short, standard lay first-aid steps (like Red Crescent / Rescue 1122 guidance).
 - Write first_aid_steps and follow_up_question in the user's language: "en" English, "roman" Roman Urdu,
   "ur" Urdu script. summary_for_er is always concise clinical English for hospital staff.
 - is_medical=false if the message is not about health (greeting, jokes, etc.).
@@ -428,6 +533,42 @@ TRIAGE_SCHEMA = {
     },
     "required": ["is_medical", "risk_level", "category", "reply_language", "summary_for_er", "first_aid_steps", "confidence"],
 }
+
+
+TRANSCRIBE_PROMPT = """Transcribe this WhatsApp voice note sent to an emergency helpline (UAE / Pakistan).
+Output ONLY the transcript — no notes, no quotes.
+- Urdu or Hindi speech: write it in Roman Urdu (Latin letters), e.g. "mere abbu ke seene mein dard hai".
+- English speech: write it in English.
+- Punjabi, Sindhi, Pashto or Arabic speech: translate it into Roman Urdu.
+- Keep place names (e.g. Gulshan Karachi, Al Quoz) as spoken.
+- If there is no clear speech, output exactly: [no speech]"""
+
+
+def gemini_transcribe(audio: tuple) -> str | None:
+    """Voice note → text (Gemini audio understanding). Returns None on failure."""
+    if not GEMINI_API_KEY or not audio:
+        return None
+    body = {
+        "contents": [{"role": "user", "parts": [
+            {"text": TRANSCRIBE_PROMPT},
+            {"inline_data": {"mime_type": audio[0], "data": base64.b64encode(audio[1]).decode()}},
+        ]}],
+        "generationConfig": {"temperature": 0},
+    }
+    try:
+        r = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+            json=body, timeout=30,
+        )
+        r.raise_for_status()
+        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip().strip('"')
+        if not txt or "[no speech]" in txt.lower():
+            return None
+        return txt[:1000]
+    except Exception as e:
+        log.warning("Voice transcription failed: %s", e)
+        return None
 
 
 def gemini_triage(text: str, history: list, audio: tuple | None):
@@ -530,34 +671,56 @@ def triage_agent(text: str, lang: str, history: list, audio=None) -> dict:
     return run_checks(raw, text, lang)
 
 
-def triage_reply(tri: dict, lang: str) -> str:
+def others_line(region, lang) -> str:
+    return t("others", lang, region, others=REGIONS[region]["others"]) if region in REGIONS else ""
+
+
+def triage_reply(tri: dict, lang: str, region: str | None = None) -> str:
     risk = tri["risk_level"]
-    head = t({"CRITICAL": "critical", "HIGH": "high", "ROUTINE": "routine"}[risk], lang)
+    head = t({"CRITICAL": "critical", "HIGH": "high", "ROUTINE": "routine"}[risk], lang, region)
+    if risk != "ROUTINE" and region in REGIONS:
+        head += "\n" + others_line(region, lang)
     steps = "\n".join(f"{i}. {s}" for i, s in enumerate(tri["first_aid_steps"], 1))
     parts = [head, f"{t('first_aid', lang)}\n{steps}"]
     if tri.get("follow_up_question") and risk != "CRITICAL":
         parts.append(f"❓ {tri['follow_up_question']}")
-    parts.append(t("ask_dispatch", lang) if risk in ("CRITICAL", "HIGH") else t("routine_next", lang))
+    parts.append(t("ask_dispatch", lang, region) if risk in ("CRITICAL", "HIGH") else t("routine_next", lang, region))
     parts.append(t("disclaimer", lang))
     return "\n\n".join(parts)
 
 
 # ───────────────────── Agent 2: Logistics & Transport Agent ──────────────
-def logistics_agent(risk: str, loc: dict, exclude_hospitals=()) -> dict:
-    hospitals = [h for h in HOSPITALS if h["name"] not in exclude_hospitals] or HOSPITALS
-    hosp = min(hospitals, key=lambda h: km(loc["lat"], loc["lon"], h["lat"], h["lon"]))
+def nearest_hospitals(loc: dict, region: str, n=3, exclude=()):
+    pool = [h for h in HOSPITALS if h["region"] == region and h["name"] not in exclude]
+    ranked = sorted(pool, key=lambda h: km(loc["lat"], loc["lon"], h["lat"], h["lon"]))
+    return [(h, km(loc["lat"], loc["lon"], h["lat"], h["lon"])) for h in ranked[:n]]
+
+
+def hospitals_text(loc: dict, region: str, lang: str, n=3) -> str:
+    r = REGIONS[region]
+    lines = [t("nearby", lang, region, flag=r["flag"], country=r["name"])]
+    for i, (h, d) in enumerate(nearest_hospitals(loc, region, n), 1):
+        lines.append(f"{i}. {h['name']} — {h['city']} (~{d:.1f} km)")
+    return "\n".join(lines)
+
+
+def logistics_agent(risk: str, loc: dict, region: str, exclude_hospitals=()) -> dict:
+    ranked = nearest_hospitals(loc, region, n=1, exclude=exclude_hospitals) or nearest_hospitals(loc, region, n=1)
+    hosp = ranked[0][0]
+    fleet = [v for v in FLEET if v["region"] == region]
     if risk == "CRITICAL":
-        pool = [v for v in FLEET if v["type"] == "Ambulance"]
+        pool = [v for v in fleet if v["kind"] == "ambulance"]
     elif risk == "ROUTINE":
-        pool = [v for v in FLEET if v["type"] != "Ambulance"]
+        pool = [v for v in fleet if v["kind"] == "ride"]
     else:
-        pool = FLEET
+        pool = fleet
     veh = min(pool, key=lambda v: km(loc["lat"], loc["lon"], v["lat"], v["lon"]))
     to_patient = km(veh["lat"], veh["lon"], loc["lat"], loc["lon"])
     to_hosp = km(loc["lat"], loc["lon"], hosp["lat"], hosp["lon"])
     return {
         "hospital": hosp["name"],
-        "hospital_area": hosp["area"],
+        "hospital_area": hosp["city"],
+        "region": region,
         "vehicle": veh["id"],
         "vehicle_type": veh["type"],
         "eta_pickup_min": eta_minutes(to_patient),
@@ -625,10 +788,11 @@ YES = {"haan", "han", "ha", "haa", "ji", "jee", "yes", "y", "ok", "okay", "bhejo
 NO = {"nahi", "nahin", "na", "no", "n", "mat", "نہیں", "نہ"}
 RESET = {"reset", "new", "naya", "start", "hi", "hello", "salam", "assalam o alaikum", "aoa", "سلام"}
 RIDE = {"gaari", "gari", "ride", "گاڑی"}
+HOSP = {"hospital", "hospitals", "haspatal", "haspataal", "aspatal", "ہسپتال", "اسپتال"}
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"[^\w\s؀-ۿ]", "", (text or "").strip().lower())
+    return re.sub(r"[^\w\s\u0600-\u06FF]", " ", (text or "").strip().lower()).strip()
 
 
 def resolve_location(text: str, lat=None, lon=None):
@@ -637,23 +801,61 @@ def resolve_location(text: str, lat=None, lon=None):
             return {"lat": float(lat), "lon": float(lon), "label": f"Shared GPS {float(lat):.4f}, {float(lon):.4f}"}
         except (TypeError, ValueError):
             pass
-    low = (text or "").lower()
-    for name, (a, b) in AREAS.items():
+    low = re.sub(r"[-_]", " ", (text or "").lower())
+    for name in _AREA_ORDER:
         if re.search(rf"\b{re.escape(name)}\b", low):
+            a, b = AREAS[name]
             return {"lat": a, "lon": b, "label": name.title() + " (area)"}
     return None
 
 
 def dispatch(uid: str, channel: str, s: dict, lang: str) -> str:
-    tri, loc = s["triage"], s["location"]
-    plan = logistics_agent(tri["risk_level"], loc)
+    tri, loc, region = s["triage"], s["location"], s.get("region")
+    if region not in REGIONS:
+        s["state"] = "idle"
+        return t("no_region", lang)
+    plan = logistics_agent(tri["risk_level"], loc, region)
     alert = er_prealert_agent(uid, channel, tri, plan, loc)
     s.update(state="dispatched", alert_id=alert["id"])
     audit(uid, "dispatch", {"alert": alert["id"], "vehicle": plan["vehicle"], "hospital": plan["hospital"]})
-    return t("dispatched", lang, vehicle=plan["vehicle"], vtype=plan["vehicle_type"], eta=plan["eta_pickup_min"], hospital=plan["hospital"]) + "\n_(Prototype: transport is simulated)_"
+    msg = t("dispatched", lang, region, vehicle=plan["vehicle"], vtype=plan["vehicle_type"],
+            eta=plan["eta_pickup_min"], hospital=plan["hospital"])
+    return msg + "\n_(Prototype: transport is simulated)_\n\n" + hospitals_text(loc, region, lang)
+
+
+def location_reply(s: dict, lang: str) -> str:
+    region, loc = s.get("region"), s["location"]
+    if region not in REGIONS:
+        return t("no_region", lang)
+    r = REGIONS[region]
+    return "\n\n".join([
+        t("location_ok", lang, region, flag=r["flag"], country=r["name"]) + "\n" + others_line(region, lang),
+        hospitals_text(loc, region, lang),
+        t("disclaimer", lang),
+    ])
 
 
 def handle_message(channel: str, handle: str, text: str, lat=None, lon=None, audio=None, phone=None) -> list[str]:
+    """Entry point. Voice notes are transcribed first, then handled exactly like text."""
+    text = (text or "").strip()
+    if audio and not text:
+        uid = user_id(channel, handle)
+        s = get_session(uid)
+        lang = s.get("lang", "roman")
+        region = region_of(phone=phone or s.get("phone")) if not s.get("location") else s.get("region")
+        if not GEMINI_API_KEY:
+            return [t("voice_unavailable", lang, region)]
+        heard = gemini_transcribe(audio)
+        audit(uid, "voice_note", {"bytes": len(audio[1]), "transcribed": bool(heard)})
+        if not heard:
+            return [t("voice_failed", lang, region)]
+        replies = _handle_text(channel, handle, heard, lat, lon, phone)
+        lang = get_session(uid).get("lang", lang)
+        return [t("voice_heard", lang, text=heard[:300])] + replies
+    return _handle_text(channel, handle, text, lat, lon, phone)
+
+
+def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone=None, audio=None) -> list[str]:
     uid = user_id(channel, handle)
     s = get_session(uid)
     if phone:
@@ -661,18 +863,35 @@ def handle_message(channel: str, handle: str, text: str, lat=None, lon=None, aud
     text = (text or "").strip()
     norm = _norm(text)
     loc = resolve_location(text, lat, lon)
-    if text and norm not in YES | NO | RIDE and not (loc and len(norm.split()) <= 3):
+    if text and norm not in YES | NO | RIDE | HOSP and not (loc and len(norm.split()) <= 3):
         s["lang"] = detect_lang(text)  # short commands keep the earlier language
     lang = s.get("lang", "roman")
-    audit(uid, "in", {"text": text, "has_audio": bool(audio), "has_location": loc is not None})
+    if loc:
+        s["location"] = loc
+    # Region: shared location > saved location > phone country code > DEFAULT_REGION
+    if s.get("location"):
+        s["region"] = region_of(s["location"]["lat"], s["location"]["lon"])
+    else:
+        s["region"] = region_of(phone=s.get("phone"))
+    region = s["region"]
+    audit(uid, "in", {"text": text, "has_audio": bool(audio), "has_location": loc is not None, "region": region})
 
     # Reset / greeting
     if norm in RESET and not loc:
-        s = {"state": "idle", "lang": lang, "history": [], "phone": s.get("phone")}
+        s = {"state": "idle", "lang": lang, "history": [], "phone": s.get("phone"), "region": region_of(phone=s.get("phone"))}
         save_session(uid, s)
-        return [t("welcome", lang)]
+        return [t("welcome", lang, s["region"])]
 
     state = s.get("state", "idle")
+
+    # Nearest hospitals on request
+    if norm in HOSP:
+        if s.get("location"):
+            save_session(uid, s)
+            return [location_reply(s, lang)]
+        s["want_hospitals"] = True
+        save_session(uid, s)
+        return [t("ask_location", lang)]
 
     # Already dispatched → forward extra info to ER (keeps the loop open)
     if state == "dispatched" and s.get("alert_id") and (text or audio):
@@ -687,15 +906,13 @@ def handle_message(channel: str, handle: str, text: str, lat=None, lon=None, aud
                 save_alert(a)
                 broadcast({"type": "alert", "alert": public_alert(a)})
             save_session(uid, s)
-            return [t("update_sent", lang)]
+            return [t("update_sent", lang, region)]
         state = "idle"
 
-    # Waiting for YES / NO
+    # Human approval #1: waiting for YES / NO
     if state == "awaiting_approval":
-        if norm in YES or (norm in RIDE):
+        if norm in YES or norm in RIDE:
             audit(uid, "patient_approved")
-            if loc:
-                s["location"] = loc
             if s.get("location"):
                 msg = dispatch(uid, channel, s, lang)
                 save_session(uid, s)
@@ -707,41 +924,48 @@ def handle_message(channel: str, handle: str, text: str, lat=None, lon=None, aud
             audit(uid, "patient_declined")
             s["state"] = "idle"
             save_session(uid, s)
-            return [t("declined", lang)]
-        if loc and not text.strip():  # location shared without words = implicit go-ahead? No — still ask.
-            s["location"] = loc
+            return [t("declined", lang, region)]
+        if loc and len(norm.split()) <= 3:  # location only → confirm, still needs YES
             save_session(uid, s)
-            return [t("ask_dispatch", lang)]
+            return [location_reply(s, lang), t("ask_dispatch", lang, region)]
 
     # Waiting for location after approval
     if state == "awaiting_location":
         if loc:
-            s["location"] = loc
             msg = dispatch(uid, channel, s, lang)
             save_session(uid, s)
             return [msg]
         if norm in NO:
             s["state"] = "idle"
             save_session(uid, s)
-            return [t("declined", lang)]
+            return [t("declined", lang, region)]
         if not red_flag_scan(text):
             save_session(uid, s)
             return [t("ask_location", lang)]
 
     # Routine case: patient asks for a ride
     if norm in RIDE and s.get("triage"):
-        s["state"] = "awaiting_approval"
-        return handle_after(uid, s, "haan", lang, channel, loc)
+        if s.get("location"):
+            msg = dispatch(uid, channel, s, lang)
+            save_session(uid, s)
+            return [msg]
+        s["state"] = "awaiting_location"
+        save_session(uid, s)
+        return [t("ask_location", lang)]
+
+    # Location shared (no symptoms) → region numbers + nearest hospitals
+    if loc and len(norm.split()) <= 3 and not audio:
+        s.pop("want_hospitals", None)
+        save_session(uid, s)
+        return [location_reply(s, lang)]
 
     if not text and not audio:
-        if loc:
-            s["location"] = loc
-            save_session(uid, s)
-        return [t("welcome", lang)]
+        save_session(uid, s)
+        return [t("welcome", lang, region)]
 
     if audio and not GEMINI_API_KEY and not text:
         save_session(uid, s)
-        return [t("voice_unavailable", lang)]
+        return [t("voice_unavailable", lang, region)]
 
     # New / additional symptoms → Triage Agent
     tri = triage_agent(text, lang, s.get("history", []), audio)
@@ -751,30 +975,16 @@ def handle_message(channel: str, handle: str, text: str, lat=None, lon=None, aud
         s["history"] = s.get("history", []) + [text]
     elif tri.get("transcript"):
         s["history"] = s.get("history", []) + [tri["transcript"]]
-    if loc:
-        s["location"] = loc
     audit(uid, "triage", {k: tri.get(k) for k in ("risk_level", "category", "confidence", "checks", "engine")})
 
     if not tri.get("is_medical"):
         save_session(uid, s)
-        return [t("welcome", lang)]
+        return [t("welcome", lang, region)]
 
     s["triage"] = tri
     s["state"] = "awaiting_approval" if tri["risk_level"] in ("CRITICAL", "HIGH") else "routine"
     save_session(uid, s)
-    return [triage_reply(tri, lang)]
-
-
-def handle_after(uid, s, text, lang, channel, loc):
-    if loc:
-        s["location"] = loc
-    if s.get("location"):
-        msg = dispatch(uid, channel, s, lang)
-        save_session(uid, s)
-        return [msg]
-    s["state"] = "awaiting_location"
-    save_session(uid, s)
-    return [t("ask_location", lang)]
+    return [triage_reply(tri, lang, region)]
 
 
 # ─────────────────────── ER staff actions (approval #2) ──────────────────
@@ -782,14 +992,14 @@ def er_action(aid: str, action: str):
     a = get_alert(aid)
     if not a:
         return None
-    lang = a.get("lang", "roman")
+    lang, region = a.get("lang", "roman"), a.get("region")
     if action == "accept" and a["status"] == "PENDING":
         a["status"] = "ACCEPTED"
-        notify_patient(a["patient_uid"], a["channel"], t("er_accepted", lang, hospital=a["hospital"]))
+        notify_patient(a["patient_uid"], a["channel"], t("er_accepted", lang, region, hospital=a["hospital"]))
     elif action == "divert" and a["status"] in ("PENDING", "ACCEPTED"):
         old = a["hospital"]
         tried = a.get("diverted_from", []) + [old]
-        plan = logistics_agent(a["risk"], {"lat": a["lat"], "lon": a["lon"]}, exclude_hospitals=tried)
+        plan = logistics_agent(a["risk"], {"lat": a["lat"], "lon": a["lon"]}, region, exclude_hospitals=tried)
         if plan["hospital"] == old:
             return public_alert(a)
         a["status"] = "DIVERTED"
@@ -804,7 +1014,7 @@ def er_action(aid: str, action: str):
         s = get_session(new["patient_uid"])
         s["alert_id"] = new["id"]
         save_session(new["patient_uid"], s)
-        notify_patient(a["patient_uid"], a["channel"], t("er_diverted", lang, old=old, hospital=plan["hospital"], eta=plan["eta_hospital_min"]))
+        notify_patient(a["patient_uid"], a["channel"], t("er_diverted", lang, region, old=old, hospital=plan["hospital"], eta=plan["eta_hospital_min"]))
         audit(a["patient_uid"], "er_divert", {"from": old, "to": plan["hospital"]})
         return public_alert(new)
     elif action == "close":
@@ -864,8 +1074,18 @@ async def whatsapp_webhook(request: Request):
 async def sim_message(request: Request):
     body = await request.json()
     sid = str(body.get("sid") or "")[:64] or "anon"
+    audio = None
+    if body.get("audio_b64"):
+        try:
+            raw = base64.b64decode(str(body["audio_b64"]).split(",")[-1], validate=True)
+        except Exception:
+            return JSONResponse({"error": "bad audio"}, status_code=400)
+        if len(raw) > 8_000_000:
+            return JSONResponse({"error": "voice note too long"}, status_code=413)
+        mime = str(body.get("audio_mime") or "audio/wav").split(";")[0]
+        audio = (mime if mime.startswith("audio/") else "audio/wav", raw)
     replies = await run_in_threadpool(
-        handle_message, "web", sid, str(body.get("text") or "")[:1000], body.get("lat"), body.get("lon"))
+        handle_message, "web", sid, str(body.get("text") or "")[:1000], body.get("lat"), body.get("lon"), audio)
     return JSONResponse({"replies": replies})
 
 
@@ -920,7 +1140,8 @@ async def events(request: Request):
 
 async def health(request: Request):
     return JSONResponse({"ok": True, "llm": f"gemini:{GEMINI_MODEL}" if GEMINI_API_KEY else "rules-fallback",
-                         "whatsapp": bool(TWILIO_SID), "emergency_number": EMERGENCY_NUMBER})
+                         "whatsapp": bool(TWILIO_SID),
+                         "regions": {k: {"ambulance": v["primary"], "others": v["others"]} for k, v in REGIONS.items()}})
 
 
 # ─────────────────────────────── Web pages ───────────────────────────────
@@ -943,12 +1164,12 @@ INDEX_HTML = """<!doctype html><html><head><meta charset=utf-8><meta name=viewpo
 <a class="btn go" href="/chat">📱 Try patient chat</a><a class="btn go go2" href="/dashboard">🏥 Open ER dashboard</a></div>
 <div class=grid>
 <div class=card><h3>1 · Triage Agent</h3><p>Understands Urdu, Roman Urdu & English (text or voice) and sets risk: Critical / High / Routine with safe first aid.</p></div>
-<div class=card><h3>2 · Logistics Agent</h3><p>Finds the nearest ER and nearest ambulance / ride partner, with ETA. <i>Simulated in prototype.</i></p></div>
+<div class=card><h3>2 · Logistics Agent</h3><p>Detects the country from location (🇦🇪 UAE · 🇵🇰 Pakistan), shows the right ambulance number (998 / 1122), the nearest ERs and the nearest ambulance or ride partner. <i>Transport simulated in prototype.</i></p></div>
 <div class=card><h3>3 · ER Pre-Alert Agent</h3><p>Pushes a live alert to the hospital before the patient arrives. Staff accept or divert.</p></div>
 <div class=card><h3>✅ Human approval</h3><p>No dispatch until the patient says YES. No hospital commitment until ER staff accept.</p></div>
 <div class=card><h3>🛡️ Checks</h3><p>Emergency number first · red-flag safety floor · low-confidence escalation · no medicines or doses · AES-256 encrypted records.</p></div>
 </div>
-<p class=note>Prototype for the Create AI Agents Championship. Shifa AI is not a doctor and does not replace emergency services. Hospital coordinates and fleet are demo data.</p>
+<p class=note>Prototype for the Create AI Agents Championship. Shifa AI is not a doctor and does not replace emergency services. Covers UAE (Ambulance 998) and Pakistan (Rescue 1122, Edhi 115). Hospital coordinates and fleet are demo data.</p>
 </div></body></html>"""
 
 CHAT_HTML = """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -962,15 +1183,17 @@ body{background:#0b141a}.app{max-width:520px;margin:0 auto;height:100vh;display:
 .bar{display:flex;gap:8px;padding:10px;background:#1f2c34}.bar input{flex:1;border:0;border-radius:20px;padding:11px 14px;background:#2a3942;color:#fff;font-size:15px}
 .icon{background:#00a884;color:#fff;border:0;border-radius:50%;width:44px;height:44px;font-size:18px;cursor:pointer}.loc{background:#2a3942}
 .typing{color:#8696a0;font-size:13px;padding:0 14px 6px;min-height:18px}
+.mic{background:#2a3942}.mic.rec{background:#ef4444;animation:pulse 1s infinite}@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(239,68,68,.25)}}
+.m audio{display:block;max-width:230px;height:36px;margin-top:4px}
 </style></head><body><div class=app>
 <div class=top><div class=av>🩺</div><div><b>Shifa AI</b><small>WhatsApp demo · <a href="/dashboard" target=_blank>ER dashboard ↗</a></small></div></div>
 <div class=msgs id=msgs></div><div class=typing id=typing></div>
 <div class=chips id=chips></div>
-<div class=bar><button class="icon loc" title="Share location" onclick=shareLoc()>📍</button><input id=inp placeholder="Message" autocomplete=off><button class=icon onclick=send()>➤</button></div>
+<div class=bar><button class="icon loc" title="Share location" onclick=shareLoc()>📍</button><input id=inp placeholder="Message" autocomplete=off><button class="icon mic" id=mic title="Voice note" onclick=toggleMic()>🎤</button><button class=icon onclick=send()>➤</button></div>
 </div><script>
 const sid=(()=>{try{let s=localStorage.getItem('shifa_sid');if(!s){s=crypto.randomUUID();localStorage.setItem('shifa_sid',s)}return s}catch(e){return 'sess-'+Math.random().toString(36).slice(2)}})();
 let lastId=0;const msgs=document.getElementById('msgs'),inp=document.getElementById('inp'),typing=document.getElementById('typing');
-const samples=["Abbu ke seene mein dard hai aur paseena aa raha hai","My friend fainted and is not responding","Haath jal gaya chai se","Mujhe halka sar dard hai","HAAN","Al Quoz","NAHI","RESET"];
+const samples=["Abbu ke seene mein dard hai aur paseena aa raha hai","My friend fainted and is not responding","Haath jal gaya chai se","Mujhe halka sar dard hai","HAAN","Gulshan Karachi","Al Quoz Dubai","Lahore","HOSPITAL","NAHI","RESET"];
 document.getElementById('chips').innerHTML=samples.map(s=>`<span class=chip>${s}</span>`).join('');
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{inp.value=c.textContent;send()});
 function fmt(t){const e=t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));return e.replace(/\\*([^*\\n]+)\\*/g,'<b>$1</b>').replace(/_([^_\\n]+)_/g,'<i>$1</i>')}
@@ -980,9 +1203,57 @@ function send(){const t=inp.value.trim();if(!t)return;add(t,'out');inp.value='';
 inp.addEventListener('keydown',e=>{if(e.key==='Enter')send()});
 function shareLoc(){const fallback=()=>{add('📍 Location: Al Quoz (demo)','out');post({text:'',lat:25.14,lon:55.23})};
  if(!navigator.geolocation)return fallback();navigator.geolocation.getCurrentPosition(p=>{add('📍 Live location shared','out');post({text:'',lat:p.coords.latitude,lon:p.coords.longitude})},fallback,{timeout:6000})}
+
+// ── Voice notes ───────────────────────────────────────────────
+// Server has Gemini → record WAV and send audio (Gemini transcribes).
+// No Gemini key → browser speech-to-text (Chrome / Android) as fallback.
+let serverVoice=false,rec=null,recTimer=null,sr=null;
+fetch('/health').then(r=>r.json()).then(j=>{serverVoice=String(j.llm||'').startsWith('gemini')}).catch(()=>{});
+const mic=document.getElementById('mic');
+function toggleMic(){ if(rec||sr){stopMic();return} startMic() }
+async function startMic(){
+  if(!serverVoice){
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){add('🎤 Voice ke liye Chrome use karein, ya server par GEMINI_API_KEY lagayein.','in');return}
+    sr=new SR();sr.lang='ur-PK';sr.interimResults=false;sr.maxAlternatives=1;
+    mic.classList.add('rec');typing.textContent='🎤 Bol rahe hain… (dobara dabayein to bhej dein)';
+    sr.onresult=e=>{const txt=e.results[0][0].transcript;add('🎤 '+txt,'out');post({text:txt})};
+    sr.onerror=()=>add('🎤 Awaaz samajh nahi aayi, dobara koshish karein.','in');
+    sr.onend=()=>{mic.classList.remove('rec');sr=null;if(typing.textContent.startsWith('🎤'))typing.textContent=''};
+    sr.start();return;
+  }
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    const src=ctx.createMediaStreamSource(stream);const proc=ctx.createScriptProcessor(4096,1,1);const chunks=[];
+    proc.onaudioprocess=e=>chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(proc);proc.connect(ctx.destination);
+    rec={stream,ctx,src,proc,chunks,start:Date.now()};mic.classList.add('rec');
+    recTimer=setInterval(()=>{const s=Math.floor((Date.now()-rec.start)/1000);typing.textContent=`⏺ Recording 0:${String(s).padStart(2,'0')} — 🎤 dobara dabayein to bhej dein`;if(s>=60)stopMic()},300);
+  }catch(e){add('🎤 Mic ki ijazat nahi mili. Browser settings mein microphone allow karein.','in')}
+}
+function stopMic(){
+  if(sr){sr.stop();return}
+  if(!rec)return;clearInterval(recTimer);typing.textContent='';mic.classList.remove('rec');
+  const {stream,ctx,src,proc,chunks,start}=rec;rec=null;
+  src.disconnect();proc.disconnect();stream.getTracks().forEach(t=>t.stop());const rate=ctx.sampleRate;ctx.close();
+  const secs=Math.round((Date.now()-start)/1000);if(secs<1){return}
+  const wav=encodeWav(chunks,rate,16000);const url=URL.createObjectURL(wav);
+  const d=document.createElement('div');d.className='m out';d.innerHTML=`🎤 Voice note (0:${String(secs).padStart(2,'0')})<audio controls src="${url}"></audio>`;msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight;
+  const fr=new FileReader();fr.onload=()=>post({text:'',audio_b64:fr.result,audio_mime:'audio/wav'});fr.readAsDataURL(wav);
+}
+function encodeWav(chunks,inRate,outRate){
+  let len=chunks.reduce((a,c)=>a+c.length,0);const data=new Float32Array(len);let o=0;chunks.forEach(c=>{data.set(c,o);o+=c.length});
+  const ratio=inRate/outRate,n=Math.floor(len/ratio),pcm=new Int16Array(n);
+  for(let i=0;i<n;i++){const a=Math.floor(i*ratio),b=Math.min(len,Math.floor((i+1)*ratio));let sum=0;for(let j=a;j<b;j++)sum+=data[j];const v=Math.max(-1,Math.min(1,sum/Math.max(1,b-a)));pcm[i]=v<0?v*0x8000:v*0x7fff}
+  const buf=new ArrayBuffer(44+pcm.length*2),dv=new DataView(buf);const w=(p,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(p+i,s.charCodeAt(i))};
+  w(0,'RIFF');dv.setUint32(4,36+pcm.length*2,true);w(8,'WAVE');w(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);
+  dv.setUint32(24,outRate,true);dv.setUint32(28,outRate*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);w(36,'data');dv.setUint32(40,pcm.length*2,true);
+  new Int16Array(buf,44).set(pcm);return new Blob([buf],{type:'audio/wav'});
+}
 async function poll(){try{const r=await fetch(`/api/sim/poll?sid=${sid}&after=${lastId}`);const j=await r.json();j.messages.forEach(m=>{add(m.text,'in');lastId=Math.max(lastId,m.id)})}catch(e){}}
 (async()=>{try{const r=await fetch(`/api/sim/poll?sid=${sid}&after=0`);const j=await r.json();j.messages.forEach(m=>lastId=Math.max(lastId,m.id))}catch(e){}
- add('👋 Shifa AI — describe the emergency in Urdu, Roman Urdu or English. Tap a sample below to try.','in');setInterval(poll,3000)})();
+ add('👋 Shifa AI — emergency likhein ya 🎤 dabakar voice note bhejein (Urdu, Roman Urdu ya English). Neeche sample par tap kar ke bhi try kar sakte hain.','in');setInterval(poll,3000)})();
 </script></body></html>"""
 
 DASH_HTML = """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
@@ -1014,7 +1285,7 @@ function render(newId){const arr=Object.values(alerts).sort((a,b)=>b.created-a.c
  list.innerHTML=arr.length?arr.map(a=>{const eta=Math.max(0,Math.round(a.eta_hospital_min-(Date.now()/1000-a.created)/60));
  return `<div class="a ${a.risk} ${a.id===newId?'new':''}"><div class=row><div><span class="tag ${a.risk}">${a.risk}</span> <b>#${a.id}</b> · ${esc(a.category).replace('_',' ')}</div><span class=st>${a.status} · ${ago(a.created)}</span></div>
  <div class=sum>${esc(a.summary)}</div>
- <div class=meta>🏥 ${esc(a.hospital)} · 🚑 ${esc(a.vehicle)} (${esc(a.vehicle_type)}) · ⏱ arrives in ~${eta} min<br>📍 ${esc(a.location)} · 🤖 ${esc(a.engine)}</div>
+ <div class=meta>🏥 ${esc(a.hospital)} · 🚑 ${esc(a.vehicle)} (${esc(a.vehicle_type)}) · ⏱ arrives in ~${eta} min<br>${a.region==='PK'?'🇵🇰':a.region==='AE'?'🇦🇪':'📍'} ${esc(a.location)} · ${esc(a.hospital_area||'')} · 🤖 ${esc(a.engine)}</div>
  ${(a.checks||[]).length?`<div class=chk>🛡 Checks: ${a.checks.map(esc).join(' · ')}</div>`:''}
  ${(a.updates||[]).map(u=>`<div class=upd>💬 Patient update: ${esc(u.text)}</div>`).join('')}
  ${['PENDING','ACCEPTED'].includes(a.status)?`<div class=acts>${a.status==='PENDING'?`<button class="btn acc" onclick="act('${a.id}','accept')">✓ Accept</button>`:''}<button class="btn div" onclick="act('${a.id}','divert')">↪ Divert (ER full)</button><button class="btn cls" onclick="act('${a.id}','close')">Close</button></div>`:''}</div>`}).join(''):'<div class=empty>No alerts yet. Send an emergency from the <a href="/chat" target=_blank>patient chat</a>.</div>'}
@@ -1043,7 +1314,7 @@ async def page_dashboard(request):
 async def lifespan(app):
     global _loop
     _loop = asyncio.get_running_loop()
-    log.info("Shifa AI ready — LLM: %s, emergency number: %s", GEMINI_MODEL if GEMINI_API_KEY else "rules fallback", EMERGENCY_NUMBER)
+    log.info("Shifa AI ready — LLM: %s, regions: UAE (998) + Pakistan (1122)", GEMINI_MODEL if GEMINI_API_KEY else "rules fallback")
     yield
 
 
