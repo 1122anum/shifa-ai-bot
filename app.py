@@ -318,114 +318,123 @@ def detect_lang(text: str) -> str:
     return "roman" if any(w in ROMAN_HINTS for w in words) else "en"
 
 
-T = {  # system messages in 3 languages
+T = {  # system messages in 3 languages — kept SHORT: people read these in an emergency
     "critical": {
-        "en": "🚨 *EMERGENCY* — Call *{num}* right now. Shifa AI helps alongside the ambulance service, it does not replace it.",
-        "roman": "🚨 *EMERGENCY* — Foran *{num}* call karein. Shifa AI ambulance service ke saath madad karta hai, uski jagah nahi leta.",
-        "ur": "🚨 *ایمرجنسی* — فوراً *{num}* پر کال کریں۔ شفا AI ایمبولینس سروس کے ساتھ مدد کرتا ہے، اس کی جگہ نہیں لیتا۔",
+        "en": "🚨 *Call {num} now!*{alt}",
+        "roman": "🚨 *Foran {num} call karein!*{alt}",
+        "ur": "🚨 *فوراً {num} پر کال کریں!*{alt}",
     },
     "high": {
-        "en": "⚠️ *High risk* — this needs medical attention soon. If it gets worse, call *{num}*.",
-        "roman": "⚠️ *High risk* — is par jaldi doctor ki zaroorat hai. Halat bigre to *{num}* call karein.",
-        "ur": "⚠️ *زیادہ خطرہ* — جلد ڈاکٹر کی ضرورت ہے۔ حالت بگڑے تو *{num}* پر کال کریں۔",
+        "en": "⚠️ *See a doctor soon.* If worse: *{num}*",
+        "roman": "⚠️ *Jaldi doctor ko dikhayein.* Bigre to: *{num}*",
+        "ur": "⚠️ *جلد ڈاکٹر کو دکھائیں۔* حالت بگڑے تو: *{num}*",
     },
     "routine": {
-        "en": "🟢 *Routine* — no emergency signs detected.",
-        "roman": "🟢 *Routine* — emergency ki alamat nazar nahi aayi.",
-        "ur": "🟢 *معمول* — ایمرجنسی کی علامت نظر نہیں آئی۔",
+        "en": "🟢 *No emergency signs.*",
+        "roman": "🟢 *Emergency nahi lagti.*",
+        "ur": "🟢 *ایمرجنسی نہیں لگتی۔*",
     },
-    "first_aid": {"en": "*First aid:*", "roman": "*First aid:*", "ur": "*ابتدائی طبی امداد:*"},
+    "first_aid": {"en": "", "roman": "", "ur": ""},
     "ask_dispatch": {
-        "en": "🚑 Shall I send the nearest transport and alert the hospital ER? Reply *YES* or *NO*.",
-        "roman": "🚑 Kya main kareebi gaari bhejoon aur hospital ER ko alert karoon? *HAAN* ya *NAHI* likhein.",
-        "ur": "🚑 کیا میں قریبی گاڑی بھیجوں اور ہسپتال کو اطلاع دوں؟ *ہاں* یا *نہیں* لکھیں۔",
+        "en": "🚑 Send ambulance? Reply *YES* / *NO*",
+        "roman": "🚑 Ambulance bhejoon? *HAAN* / *NAHI*",
+        "ur": "🚑 ایمبولینس بھیجوں؟ *ہاں* / *نہیں*",
     },
     "routine_next": {
-        "en": "Please visit a nearby clinic/GP. If it gets worse, message again or call *{num}*. Need a ride to a clinic? Reply *RIDE*.",
-        "roman": "Kareebi clinic/GP se rabta karein. Halat bigre to dobara likhein ya *{num}* call karein. Clinic jaane ke liye gaari chahiye to *GAARI* likhein.",
-        "ur": "قریبی کلینک سے رابطہ کریں۔ حالت بگڑے تو دوبارہ لکھیں یا *{num}* پر کال کریں۔ گاڑی چاہیے تو *گاڑی* لکھیں۔",
+        "en": "Visit a clinic. Need a ride? Reply *RIDE*",
+        "roman": "Clinic jayein. Gaari chahiye? *GAARI* likhein",
+        "ur": "کلینک جائیں۔ گاڑی چاہیے؟ *گاڑی* لکھیں",
     },
     "ask_location": {
-        "en": "📍 Please share your location (📎 → Location), or type your area name (e.g. Gulshan Karachi, Lahore, Al Quoz Dubai).",
-        "roman": "📍 Apni location share karein (📎 → Location), ya area ka naam likhein (jaise Gulshan Karachi, Lahore, Al Quoz Dubai).",
-        "ur": "📍 اپنی لوکیشن شیئر کریں (📎 ← Location)، یا علاقے کا نام لکھیں (جیسے Gulshan Karachi، Lahore، Al Quoz Dubai)۔",
+        "en": "📍 Send location (📎 → Location) or type area, e.g. *Gulshan Karachi*",
+        "roman": "📍 Location bhejein (📎 → Location) ya area likhein, jaise *Gulshan Karachi*",
+        "ur": "📍 لوکیشن بھیجیں (📎 ← Location) یا علاقہ لکھیں، جیسے *Gulshan Karachi*",
     },
     "dispatched": {
-        "en": "✅ *{vehicle}* ({vtype}) is on the way — ETA ~*{eta} min*.\n🏥 *{hospital}* ER has been alerted; staff will confirm.\nKeep your phone close. If it gets worse, call *{num}*.",
-        "roman": "✅ *{vehicle}* ({vtype}) rawana ho gayi — ETA ~*{eta} min*.\n🏥 *{hospital}* ER ko alert bhej diya, staff confirm karega.\nPhone paas rakhein. Halat bigre to *{num}* call karein.",
-        "ur": "✅ *{vehicle}* ({vtype}) روانہ ہو گئی — تقریباً *{eta} منٹ*۔\n🏥 *{hospital}* کو اطلاع دے دی گئی، عملہ تصدیق کرے گا۔\nفون پاس رکھیں۔ حالت بگڑے تو *{num}* پر کال کریں۔",
+        "en": "✅ *Ambulance on the way — ~{eta} min*\n🏥 {hospital} alerted\nKeep phone close. If worse: *{num}*",
+        "roman": "✅ *Ambulance aa rahi hai — ~{eta} min*\n🏥 {hospital} ko bata diya\nPhone paas rakhein. Bigre to: *{num}*",
+        "ur": "✅ *ایمبولینس آ رہی ہے — ~{eta} منٹ*\n🏥 {hospital} کو اطلاع دے دی\nفون پاس رکھیں۔ بگڑے تو: *{num}*",
+    },
+    "dispatched_ride": {
+        "en": "✅ *Ride on the way — ~{eta} min*\n🏥 Going to {hospital}",
+        "roman": "✅ *Gaari aa rahi hai — ~{eta} min*\n🏥 {hospital} le jayegi",
+        "ur": "✅ *گاڑی آ رہی ہے — ~{eta} منٹ*\n🏥 {hospital} لے جائے گی",
     },
     "declined": {
-        "en": "Okay, nothing has been sent. Message me anytime, or call *{num}* in an emergency.",
-        "roman": "Theek hai, koi gaari nahi bheji gayi. Jab chahein dobara likhein, emergency mein *{num}* call karein.",
-        "ur": "ٹھیک ہے، کوئی گاڑی نہیں بھیجی گئی۔ ایمرجنسی میں *{num}* پر کال کریں۔",
+        "en": "OK, nothing sent. Emergency: *{num}*",
+        "roman": "Theek hai, kuch nahi bheja. Emergency: *{num}*",
+        "ur": "ٹھیک ہے، کچھ نہیں بھیجا۔ ایمرجنسی: *{num}*",
     },
     "er_accepted": {
-        "en": "🏥 *{hospital}* ER has confirmed — the team is ready for you.",
-        "roman": "🏥 *{hospital}* ER ne confirm kar diya — team aapke intezar mein hai.",
-        "ur": "🏥 *{hospital}* نے تصدیق کر دی — ٹیم آپ کے انتظار میں ہے۔",
+        "en": "🏥 *{hospital} is ready for you.*",
+        "roman": "🏥 *{hospital} tayyar hai.*",
+        "ur": "🏥 *{hospital} تیار ہے۔*",
     },
     "er_diverted": {
-        "en": "🔄 {old} ER is full. You are being redirected to *{hospital}* (ETA ~{eta} min). The driver has been informed.",
-        "roman": "🔄 {old} ER mein jagah nahi. Ab aapko *{hospital}* le jaya jayega (ETA ~{eta} min). Driver ko bata diya gaya.",
-        "ur": "🔄 {old} میں جگہ نہیں۔ اب آپ کو *{hospital}* لے جایا جائے گا (تقریباً {eta} منٹ)۔",
+        "en": "🔄 {old} is full → going to *{hospital}* (~{eta} min)",
+        "roman": "🔄 {old} full hai → ab *{hospital}* (~{eta} min)",
+        "ur": "🔄 {old} میں جگہ نہیں → اب *{hospital}* (~{eta} منٹ)",
     },
     "update_sent": {
-        "en": "📝 Update shared with the ER team. Help is on the way.",
-        "roman": "📝 Aapka update ER team ko bhej diya. Madad raste mein hai.",
-        "ur": "📝 آپ کی معلومات ہسپتال کو بھیج دی گئیں۔ مدد راستے میں ہے۔",
+        "en": "📝 Sent to the hospital. Help is coming.",
+        "roman": "📝 Hospital ko bata diya. Madad aa rahi hai.",
+        "ur": "📝 ہسپتال کو بتا دیا۔ مدد آ رہی ہے۔",
     },
     "welcome": {
-        "en": "👋 *Shifa AI* — emergency help on WhatsApp (UAE 🇦🇪 & Pakistan 🇵🇰).\nDescribe the problem (text or voice note), e.g. \"my father has chest pain\".\nType *HOSPITAL* to see the nearest emergency hospitals.\nIn a life-threatening emergency, call *{num}* first.",
-        "roman": "👋 *Shifa AI* — WhatsApp par emergency madad (UAE 🇦🇪 aur Pakistan 🇵🇰).\nMasla likhein ya voice note bhejein, jaise \"abbu ke seene mein dard hai\".\nKareebi hospital dekhne ke liye *HOSPITAL* likhein.\nJaan ka khatra ho to pehle *{num}* call karein.",
-        "ur": "👋 *شفا AI* — واٹس ایپ پر ایمرجنسی مدد (UAE 🇦🇪 اور پاکستان 🇵🇰)۔\nمسئلہ لکھیں یا وائس نوٹ بھیجیں۔ قریبی ہسپتال دیکھنے کے لیے *HOSPITAL* لکھیں۔\nجان کا خطرہ ہو تو پہلے *{num}* پر کال کریں۔",
+        "en": "👋 *Shifa AI* — tell me the problem (text or 🎤 voice).\nEmergency: *{num}* · Hospitals: type *HOSPITAL*",
+        "roman": "👋 *Shifa AI* — masla likhein ya 🎤 voice bhejein.\nEmergency: *{num}* · Hospital: *HOSPITAL* likhein",
+        "ur": "👋 *شفا AI* — مسئلہ لکھیں یا 🎤 وائس بھیجیں۔\nایمرجنسی: *{num}* · ہسپتال: *HOSPITAL* لکھیں",
     },
     "others": {
-        "en": "📞 Other helplines: {others}",
-        "roman": "📞 Doosre numbers: {others}",
-        "ur": "📞 دیگر نمبر: {others}",
+        "en": "📞 {others}",
+        "roman": "📞 {others}",
+        "ur": "📞 {others}",
     },
     "nearby": {
-        "en": "🏥 *Nearest emergency hospitals* ({flag} {country}):",
-        "roman": "🏥 *Kareebi emergency hospitals* ({flag} {country}):",
-        "ur": "🏥 *قریبی ایمرجنسی ہسپتال* ({flag} {country}):",
+        "en": "🏥 *Nearest hospitals:*",
+        "roman": "🏥 *Kareebi hospitals:*",
+        "ur": "🏥 *قریبی ہسپتال:*",
     },
     "location_ok": {
-        "en": "📍 Location received — {flag} *{country}*. Ambulance: *{num}*.",
-        "roman": "📍 Location mil gayi — {flag} *{country}*. Ambulance: *{num}*.",
-        "ur": "📍 لوکیشن مل گئی — {flag} *{country}*۔ ایمبولینس: *{num}*۔",
+        "en": "{flag} Ambulance: *{num}*",
+        "roman": "{flag} Ambulance: *{num}*",
+        "ur": "{flag} ایمبولینس: *{num}*",
     },
     "no_region": {
-        "en": "Shifa AI currently covers the UAE and Pakistan. In an emergency, call your local emergency number.",
-        "roman": "Shifa AI abhi UAE aur Pakistan mein kaam karta hai. Emergency mein apne mulk ka emergency number call karein.",
-        "ur": "شفا AI ابھی UAE اور پاکستان میں کام کرتا ہے۔ ایمرجنسی میں اپنے ملک کا نمبر ملائیں۔",
+        "en": "Shifa AI works in UAE & Pakistan only. Call your local emergency number.",
+        "roman": "Shifa AI sirf UAE aur Pakistan mein hai. Apna local emergency number call karein.",
+        "ur": "شفا AI صرف UAE اور پاکستان میں ہے۔ اپنا ایمرجنسی نمبر ملائیں۔",
     },
     "voice_failed": {
-        "en": "🎤 Sorry, I couldn't understand the voice note. Please send it again or type it. Emergency: *{num}*.",
-        "roman": "🎤 Voice note samajh nahi aaya. Dobara bhejein ya likh dein. Emergency: *{num}*.",
-        "ur": "🎤 وائس نوٹ سمجھ نہیں آیا۔ دوبارہ بھیجیں یا لکھ دیں۔ ایمرجنسی: *{num}*۔",
+        "en": "🎤 Couldn't hear that. Type it please. Emergency: *{num}*",
+        "roman": "🎤 Awaaz samajh nahi aayi, likh dein. Emergency: *{num}*",
+        "ur": "🎤 آواز سمجھ نہیں آئی، لکھ دیں۔ ایمرجنسی: *{num}*",
     },
     "voice_heard": {
-        "en": "🎤 You said: _\"{text}\"_",
-        "roman": "🎤 Aapne kaha: _\"{text}\"_",
-        "ur": "🎤 آپ نے کہا: _\"{text}\"_",
+        "en": "🎤 _{text}_",
+        "roman": "🎤 _{text}_",
+        "ur": "🎤 _{text}_",
     },
     "voice_unavailable": {
-        "en": "🎤 Voice notes aren't enabled on this demo. Please type the symptoms. Emergency: *{num}*.",
-        "roman": "🎤 Is demo mein voice note abhi on nahi. Alamat likh kar bhejein. Emergency: *{num}*.",
-        "ur": "🎤 اس ڈیمو میں وائس نوٹ بند ہے۔ علامات لکھ کر بھیجیں۔ ایمرجنسی: *{num}*۔",
+        "en": "🎤 Voice is off here — please type. Emergency: *{num}*",
+        "roman": "🎤 Voice abhi band hai, likh dein. Emergency: *{num}*",
+        "ur": "🎤 وائس ابھی بند ہے، لکھ دیں۔ ایمرجنسی: *{num}*",
     },
     "disclaimer": {
-        "en": "ℹ️ _Shifa AI is not a doctor; this is first-aid guidance only._",
-        "roman": "ℹ️ _Shifa AI doctor nahi hai; yeh sirf first-aid rehnumai hai._",
-        "ur": "ℹ️ _شفا AI ڈاکٹر نہیں ہے؛ یہ صرف ابتدائی رہنمائی ہے۔_",
+        "en": "_AI guidance, not a doctor._",
+        "roman": "_AI rehnumai hai, doctor nahi._",
+        "ur": "_یہ AI رہنمائی ہے، ڈاکٹر نہیں۔_",
     },
 }
 
+ALT_LINE = {"PK": " (Edhi 115)", "AE": ""}
+
 
 def t(key: str, lang: str, region: str | None = None, **kw) -> str:
-    msg = T[key].get(lang) or T[key]["roman"]
-    return msg.format(num=number_for(region), **kw)
+    msg = T[key].get(lang)
+    if msg is None:
+        msg = T[key]["roman"]
+    return msg.format(num=number_for(region), alt=ALT_LINE.get(region, ""), **kw)
 
 
 # ─────────────────────── Checks: red-flag safety floor ────────────────────
@@ -458,55 +467,31 @@ def red_flag_scan(text: str):
 
 
 # Fallback first aid (standard lay first aid; no medicines or doses).
-FIRST_AID = {
-    "chest_pain": {
-        "en": ["Sit the person down and keep them calm and still.", "Loosen tight clothing.", "No food or heavy exertion.", "If they stop breathing, start CPR if you know how."],
-        "roman": ["Mareez ko bitha dein, pursukoon aur bina hile rakhein.", "Tang kapre dheele kar dein.", "Kuch khilayein nahi, chalne na dein.", "Saans ruk jaye to CPR karein (agar aata ho)."],
-    },
-    "breathing": {
-        "en": ["Help them sit upright, leaning slightly forward.", "Open windows / get fresh air; loosen clothing.", "If they use their own prescribed inhaler, help them use it.", "If choking: 5 back blows, then 5 abdominal thrusts."],
-        "roman": ["Seedha bitha dein, thora aage jhuk kar.", "Taza hawa aane dein, kapre dheele karein.", "Agar unka apna doctor ka diya inhaler hai to use karne mein madad karein.", "Gale mein kuch phansa ho: kamar par 5 thapki, phir pet par 5 jhatke."],
-    },
-    "unconscious": {
-        "en": ["Check if they are breathing.", "If breathing: turn them on their side (recovery position).", "If NOT breathing: start CPR — push hard and fast on the centre of the chest.", "Do not give anything by mouth."],
-        "roman": ["Dekhein saans chal rahi hai ya nahi.", "Saans chal rahi ho to karwat dila dein (recovery position).", "Saans NA chal rahi ho to CPR shuru karein — seene ke beech zor se aur tez dabayein.", "Munh mein kuch na dalein."],
-    },
-    "stroke": {
-        "en": ["Note the exact time symptoms started.", "Keep them lying with head slightly raised.", "Give nothing to eat or drink.", "Stay with them and watch breathing."],
-        "roman": ["Alamat shuru hone ka waqt note karein.", "Lita dein, sar thora ooncha rakhein.", "Kuch khane peene ko na dein.", "Saath rahein aur saans par nazar rakhein."],
-    },
-    "seizure": {
-        "en": ["Move hard objects away; cushion the head.", "Do NOT hold them down or put anything in the mouth.", "After it stops, turn them on their side.", "Note how long it lasted."],
-        "roman": ["Aas paas se sakht cheezein hata dein, sar ke neeche kuch naram rakhein.", "Pakar kar na rokein, munh mein kuch na dalein.", "Jhatke rukne ke baad karwat dila dein.", "Kitni der raha, note karein."],
-    },
-    "poisoning": {
-        "en": ["Do NOT make them vomit.", "Keep the bottle/packet to show the doctors.", "If unconscious, place on their side.", "Do not give food or drink."],
-        "roman": ["Ulti NA karwayein.", "Dawai/zehar ka packet ya bottle sambhal kar rakhein.", "Behosh ho to karwat dila dein.", "Kuch khane peene ko na dein."],
-    },
-    "severe_bleeding": {
-        "en": ["Press firmly on the wound with a clean cloth.", "Keep pressing — don't lift to check.", "Raise the injured part if possible.", "Keep the person lying down and warm."],
-        "roman": ["Saaf kapre se zakhm par zor se dabayein.", "Dabate rahein — baar baar utha kar na dekhein.", "Ho sake to zakhmi hissa ooncha rakhein.", "Mareez ko lita kar garam rakhein."],
-    },
-    "bleeding": {
-        "en": ["Press on the wound with a clean cloth for 10 minutes.", "Raise the injured part if possible.", "Cover with a clean bandage."],
-        "roman": ["Saaf kapre se 10 minute zakhm par dabayein.", "Ho sake to zakhmi hissa ooncha rakhein.", "Saaf patti se dhak dein."],
-    },
-    "burn": {
-        "en": ["Cool the burn under cool running water for 20 minutes.", "Remove rings/watches near the burn.", "No ice, toothpaste or oil.", "Cover loosely with cling film or a clean cloth."],
-        "roman": ["Jale hisse ko 20 minute thande behte paani mein rakhein.", "Anghoothi/ghari utaar dein.", "Barf, toothpaste ya tel na lagayein.", "Saaf kapre ya plastic wrap se halka dhak dein."],
-    },
-    "accident": {
-        "en": ["Do not move them if a neck/back injury is possible.", "Press on any bleeding with a clean cloth.", "Keep them warm and talking.", "Move to safety only if there is danger (traffic, fire)."],
-        "roman": ["Gardan/kamar ki chot ka shak ho to hilayein nahi.", "Khoon beh raha ho to saaf kapre se dabayein.", "Garam rakhein aur baat karte rahein.", "Sirf khatre (traffic, aag) ki surat mein jagah badlein."],
-    },
-    "pregnancy": {
-        "en": ["Help her lie on her left side.", "Note the time between pains.", "Keep her hospital file/ID ready."],
-        "roman": ["Baayin karwat lita dein.", "Dard ke darmiyan waqfa note karein.", "Hospital file/ID tayyar rakhein."],
-    },
-    "general": {
-        "en": ["Rest and drink water.", "Note when symptoms started and any changes.", "Seek help if it gets worse."],
-        "roman": ["Aaram karein aur paani piyen.", "Alamat kab shuru hui aur kya badla, note karein.", "Halat bigre to madad lein."],
-    },
+FIRST_AID = {  # 3 short steps each — read in seconds
+    "chest_pain": {"en": ["Sit down, stay still", "Loosen tight clothes", "Nothing to eat or drink"],
+                   "roman": ["Seedha bitha dein, hilne na dein", "Tang kapre dheele karein", "Kuch khilayein pilayein nahi"]},
+    "breathing": {"en": ["Sit upright, lean forward", "Fresh air, loosen clothes", "Use own inhaler if prescribed"],
+                  "roman": ["Seedha bithayein, thora aage jhukayein", "Taza hawa, kapre dheele", "Apna inhaler ho to lein"]},
+    "unconscious": {"en": ["Check breathing", "Breathing: turn on side", "Not breathing: start CPR"],
+                    "roman": ["Saans check karein", "Saans hai: karwat dila dein", "Saans nahi: CPR shuru karein"]},
+    "stroke": {"en": ["Note the time it started", "Lie down, head slightly up", "Nothing to eat or drink"],
+               "roman": ["Waqt note karein", "Lita dein, sar thora ooncha", "Kuch khilayein pilayein nahi"]},
+    "seizure": {"en": ["Clear hard objects away", "Don't hold down, nothing in mouth", "After: turn on side"],
+                "roman": ["Sakht cheezein hata dein", "Pakrein nahi, munh mein kuch nahi", "Baad mein karwat dila dein"]},
+    "poisoning": {"en": ["Do NOT make them vomit", "Keep the bottle/packet", "Unconscious: turn on side"],
+                  "roman": ["Ulti NA karwayein", "Bottle/packet sambhal lein", "Behosh ho to karwat dila dein"]},
+    "severe_bleeding": {"en": ["Press hard with clean cloth", "Keep pressing, don't lift", "Raise the injured part"],
+                        "roman": ["Saaf kapre se zor se dabayein", "Dabate rahein, uthayein nahi", "Zakhmi hissa ooncha rakhein"]},
+    "bleeding": {"en": ["Press with clean cloth 10 min", "Raise the injured part", "Cover with clean bandage"],
+                 "roman": ["Saaf kapre se 10 min dabayein", "Zakhmi hissa ooncha rakhein", "Saaf patti bandh dein"]},
+    "burn": {"en": ["Cool running water 20 min", "No ice, toothpaste or oil", "Cover with clean cloth"],
+             "roman": ["20 min thanda behta paani", "Barf, toothpaste, tel nahi", "Saaf kapre se halka dhakein"]},
+    "accident": {"en": ["Don't move if neck/back hurt", "Press on bleeding", "Keep warm, keep talking"],
+                 "roman": ["Gardan/kamar chot: hilayein nahi", "Khoon par kapra dabayein", "Garam rakhein, baat karte rahein"]},
+    "pregnancy": {"en": ["Lie on left side", "Note time between pains", "Keep hospital file ready"],
+                  "roman": ["Baayin karwat lita dein", "Dard ka waqfa note karein", "Hospital file tayyar rakhein"]},
+    "general": {"en": ["Rest and drink water", "Note when it started", "Message again if worse"],
+                "roman": ["Aaram karein, paani piyen", "Kab shuru hua, note karein", "Bigre to dobara likhein"]},
 }
 
 DOSE_PATTERN = re.compile(
@@ -527,7 +512,9 @@ RULES (must follow):
 - Judge the WHOLE situation using the earlier messages too. A follow-up like "jaldi karo", "kya karun",
   "ab kya" or extra details never lowers the risk of what was already described.
 - Do not put phone numbers in first_aid_steps (the app adds the correct emergency number itself).
-- first_aid_steps: max 4 short, standard lay first-aid steps (like Red Crescent / Rescue 1122 guidance).
+- first_aid_steps: the 3 MOST important standard lay first-aid steps (Red Crescent / Rescue 1122 style).
+  Each step max 6 words, simple words, an action (e.g. "Seedha bitha dein", "Kapre dheele karein").
+- follow_up_question: max 8 words, or empty.
 - Write first_aid_steps and follow_up_question in the user's language: "en" English, "roman" Roman Urdu,
   "ur" Urdu script. summary_for_er is always concise clinical English for hospital staff.
 - is_medical=false if the message is not about health (greeting, jokes, etc.).
@@ -690,9 +677,9 @@ def run_checks(result: dict, text: str, lang: str) -> dict:
         if steps:
             flags.append("medicine/dose text removed")
         steps = FIRST_AID.get(out.get("category"), FIRST_AID["general"])[fl]
-    out["first_aid_steps"] = [s[:220] for s in steps[:4]]
+    out["first_aid_steps"] = [s[:90] for s in steps[:3]]
     fq = str(out.get("follow_up_question") or "")
-    out["follow_up_question"] = "" if DOSE_PATTERN.search(fq) else fq[:220]
+    out["follow_up_question"] = "" if DOSE_PATTERN.search(fq) else fq[:80]
     out["summary_for_er"] = str(out.get("summary_for_er") or text)[:400]
     out["checks"] = flags
     return out
@@ -723,17 +710,15 @@ def others_line(region, lang) -> str:
 
 
 def triage_reply(tri: dict, lang: str, region: str | None = None) -> str:
+    """Short, scannable reply: headline → max 3 steps → one question → tiny disclaimer."""
     risk = tri["risk_level"]
-    head = t({"CRITICAL": "critical", "HIGH": "high", "ROUTINE": "routine"}[risk], lang, region)
-    if risk != "ROUTINE" and region in REGIONS:
-        head += "\n" + others_line(region, lang)
-    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(tri["first_aid_steps"], 1))
-    parts = [head, f"{t('first_aid', lang)}\n{steps}"]
-    if tri.get("follow_up_question") and risk != "CRITICAL":
-        parts.append(f"❓ {tri['follow_up_question']}")
-    parts.append(t("ask_dispatch", lang, region) if risk in ("CRITICAL", "HIGH") else t("routine_next", lang, region))
-    parts.append(t("disclaimer", lang))
-    return "\n\n".join(parts)
+    lines = [t({"CRITICAL": "critical", "HIGH": "high", "ROUTINE": "routine"}[risk], lang, region)]
+    lines += [f"{i}. {st}" for i, st in enumerate(tri["first_aid_steps"][:3], 1)]
+    if tri.get("follow_up_question") and risk == "ROUTINE":
+        lines.append(f"❓ {tri['follow_up_question']}")
+    lines.append(t("ask_dispatch", lang, region) if risk in ("CRITICAL", "HIGH") else t("routine_next", lang, region))
+    lines.append(t("disclaimer", lang))
+    return "\n".join(lines)
 
 
 # ───────────────────── Agent 2: Logistics & Transport Agent ──────────────
@@ -744,10 +729,9 @@ def nearest_hospitals(loc: dict, region: str, n=3, exclude=()):
 
 
 def hospitals_text(loc: dict, region: str, lang: str, n=3) -> str:
-    r = REGIONS[region]
-    lines = [t("nearby", lang, region, flag=r["flag"], country=r["name"])]
+    lines = [t("nearby", lang, region)]
     for i, (h, d) in enumerate(nearest_hospitals(loc, region, n), 1):
-        lines.append(f"{i}. {h['name']} — {h['city']} (~{d:.1f} km)")
+        lines.append(f"{i}. {h['name']} — {d:.0f} km")
     return "\n".join(lines)
 
 
@@ -814,6 +798,9 @@ def er_prealert_agent(uid: str, channel: str, tri: dict, plan: dict, loc: dict) 
 
 
 # ───────────────────────────── Notifications ─────────────────────────────
+META_STATE = {"last_ok": 0.0, "last_error": "", "last_webhook": 0.0}
+
+
 def meta_send(to: str, text: str):
     """Send a WhatsApp text via Meta Cloud API (to = digits only, e.g. 923001234567)."""
     if not (META_TOKEN and META_PHONE_ID):
@@ -829,6 +816,9 @@ def meta_send(to: str, text: str):
             )
             if r.status_code >= 400:
                 log.warning("Meta send failed %s: %s", r.status_code, r.text[:300])
+                META_STATE["last_error"] = f"send HTTP {r.status_code}: {r.text[:200]}"
+            else:
+                META_STATE.update(last_ok=time.time(), last_error="")
         except Exception as e:
             log.warning("Meta send error: %s", e)
 
@@ -903,9 +893,8 @@ def dispatch(uid: str, channel: str, s: dict, lang: str) -> str:
     alert = er_prealert_agent(uid, channel, tri, plan, loc)
     s.update(state="dispatched", alert_id=alert["id"])
     audit(uid, "dispatch", {"alert": alert["id"], "vehicle": plan["vehicle"], "hospital": plan["hospital"]})
-    msg = t("dispatched", lang, region, vehicle=plan["vehicle"], vtype=plan["vehicle_type"],
-            eta=plan["eta_pickup_min"], hospital=plan["hospital"])
-    return msg + "\n_(Prototype: transport is simulated)_\n\n" + hospitals_text(loc, region, lang)
+    key = "dispatched_ride" if plan["vehicle"].startswith("RIDE") else "dispatched"
+    return t(key, lang, region, eta=plan["eta_pickup_min"], hospital=plan["hospital"]) + "\n_(demo)_"
 
 
 def location_reply(s: dict, lang: str) -> str:
@@ -913,10 +902,9 @@ def location_reply(s: dict, lang: str) -> str:
     if region not in REGIONS:
         return t("no_region", lang)
     r = REGIONS[region]
-    return "\n\n".join([
-        t("location_ok", lang, region, flag=r["flag"], country=r["name"]) + "\n" + others_line(region, lang),
+    return "\n".join([
+        t("location_ok", lang, region, flag=r["flag"]) + "  " + others_line(region, lang),
         hospitals_text(loc, region, lang),
-        t("disclaimer", lang),
     ])
 
 
@@ -936,7 +924,7 @@ def handle_message(channel: str, handle: str, text: str, lat=None, lon=None, aud
             return [t("voice_failed", lang, region)]
         replies = _handle_text(channel, handle, heard, lat, lon, phone)
         lang = get_session(uid).get("lang", lang)
-        return [t("voice_heard", lang, text=heard[:300])] + replies
+        return [t("voice_heard", lang, text=heard[:120])] + replies
     return _handle_text(channel, handle, text, lat, lon, phone)
 
 
@@ -948,7 +936,7 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
     text = (text or "").strip()
     norm = _norm(text)
     loc = resolve_location(text, lat, lon)
-    is_cmd = any(_is(norm, w) for w in (YES, NO, RIDE, HOSP))
+    is_cmd = any(_is(norm, w) for w in (YES, NO, RIDE, HOSP)) or norm in RESET
     if text and not is_cmd and not (loc and len(norm.split()) <= 3):
         s["lang"] = detect_lang(text)  # short commands keep the earlier language
     lang = s.get("lang", "roman")
@@ -1040,7 +1028,8 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
         return [t("ask_location", lang)]
 
     # Location shared (no symptoms) → region numbers + nearest hospitals
-    if loc and len(norm.split()) <= 3 and not audio:
+    location_only = loc and (not text or (len(norm.split()) <= 3 and not red_flag_scan(text)))
+    if location_only and not audio:
         s.pop("want_hospitals", None)
         save_session(uid, s)
         return [location_reply(s, lang)]
@@ -1075,13 +1064,14 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
             return [t("ask_dispatch", lang, region)]
         return [t("welcome", lang, region)]
 
-    kept = bool(tri.get("checks")) and str(tri["checks"][-1]).startswith("follow-up rated")
+    kept = (bool(tri.get("checks")) and str(tri["checks"][-1]).startswith("follow-up rated")) or (
+        prev is not None and state == "awaiting_approval" and prev.get("risk_level") == tri["risk_level"])
     s["triage"] = tri
     s["state"] = "awaiting_approval" if tri["risk_level"] in ("CRITICAL", "HIGH") else "routine"
     save_session(uid, s)
     if kept and s["state"] == "awaiting_approval":  # short follow-up: don't repeat the whole first-aid block
         head = t("critical" if tri["risk_level"] == "CRITICAL" else "high", lang, region)
-        return [head + "\n\n" + t("ask_dispatch", lang, region)]
+        return [head + "\n" + t("ask_dispatch", lang, region)]
     return [triage_reply(tri, lang, region)]
 
 
@@ -1232,6 +1222,7 @@ async def meta_verify(request: Request):
 
 async def meta_webhook(request: Request):
     raw = await request.body()
+    META_STATE["last_webhook"] = time.time()
     if META_APP_SECRET:
         sig = request.headers.get("X-Hub-Signature-256", "")
         expected = "sha256=" + hmac.new(META_APP_SECRET.encode(), raw, hashlib.sha256).hexdigest()
@@ -1329,6 +1320,8 @@ async def events(request: Request):
 async def health(request: Request):
     return JSONResponse({"ok": True, "llm": f"gemini:{GEMINI_STATE['active']}" if GEMINI_API_KEY else "rules-fallback",
                          "gemini_last_ok": int(GEMINI_STATE["last_ok"]), "gemini_last_error": GEMINI_STATE["last_error"],
+                         "meta_last_webhook": int(META_STATE["last_webhook"]), "meta_last_send_ok": int(META_STATE["last_ok"]),
+                         "meta_last_error": META_STATE["last_error"],
                          "whatsapp": bool(TWILIO_SID) or bool(META_TOKEN and META_PHONE_ID),
                          "whatsapp_twilio": bool(TWILIO_SID), "whatsapp_meta": bool(META_TOKEN and META_PHONE_ID),
                          "regions": {k: {"ambulance": v["primary"], "others": v["others"]} for k, v in REGIONS.items()}})
