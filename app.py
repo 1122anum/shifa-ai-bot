@@ -431,17 +431,18 @@ def t(key: str, lang: str, region: str | None = None, **kw) -> str:
 # ─────────────────────── Checks: red-flag safety floor ────────────────────
 # (category, minimum risk, patterns). Matching forces risk to AT LEAST this level,
 # whatever the LLM says.
+G = r"(gaya|gayi|gaye|gya|gyi|gye|gai|gaye)"  # Roman Urdu spelling variants
 RED_FLAGS = [
-    ("chest_pain", "CRITICAL", r"chest pain|chest is tight|heart attack|seen[ae]? (me|mein|main)? ?dard|seen[ae] mein|\bdil\b|سینے|دل کا دورہ"),
-    ("breathing", "CRITICAL", r"can'?t breathe|cannot breathe|short(ness)? of breath|not breathing|choking|saans|sans nahi|dam ghut|سانس"),
-    ("unconscious", "CRITICAL", r"unconscious|fainted|not responding|unresponsive|behosh|be hosh|hosh nahi|بے ?ہوش"),
-    ("stroke", "CRITICAL", r"stroke|face droop|slurred|falij|faalij|laqwa|lakwa|zuban (larkhar|ruk)|فالج|لقوہ"),
-    ("seizure", "CRITICAL", r"seizure|convulsion|\bfits?\b|daura|jhatk|مرگی|دورہ"),
-    ("poisoning", "CRITICAL", r"poison|overdose|zeh[ea]r|زہر"),
-    ("severe_bleeding", "CRITICAL", r"(heavy|bohat|bahut|zyada|bahot) (bleeding|khoon)|khoon (ruk nahi|band nahi)|won'?t stop bleeding"),
-    ("bleeding", "HIGH", r"bleeding|khoon|خون"),
-    ("burn", "HIGH", r"\bburn|jal (gaya|gayi|gaye)|jhulas|جل گ"),
-    ("accident", "HIGH", r"accident|hadsa|fell from|gir (gaya|gayi|gaye)|fracture|haddi (toot|tut)|حادثہ"),
+    ("chest_pain", "CRITICAL", r"chest|heart attack|\bs[ei]{1,2}n[ae]{1,2}y?\b|\bs[ei]{1,2}ny?\b|\bdil\b|سین|دل"),
+    ("breathing", "CRITICAL", r"breath|choking|\bsa+n+s+\b|dam gh?ut|gh?ut raha|سانس|دم گھٹ"),
+    ("unconscious", "CRITICAL", r"unconscious|fainted|faint|not responding|unresponsive|\bb[ae]h?y?\s?hosh|hosh (nahi|nhi|nai|mein nahi)|بے ?ہوش"),
+    ("stroke", "CRITICAL", r"stroke|face droop|slurred|fa+l[ie]j|la[qk]wa|zuba+n (larkhar|ruk|band)|فالج|لقوہ"),
+    ("seizure", "CRITICAL", r"seizure|convulsion|\bfits?\b|daura|jhatk|mirgi|مرگی|دورہ"),
+    ("poisoning", "CRITICAL", r"poison|overdose|zeh[ea]r|zah[ea]r|زہر"),
+    ("severe_bleeding", "CRITICAL", r"(heavy|bohat|bahut|bht|zyada|ziada|bahot) (bleeding|khoon|khun)|(khoon|khun) (ruk|band) (nahi|nhi|nai)|won'?t stop bleeding"),
+    ("bleeding", "HIGH", r"bleeding|\bkh[ou]{1,2}n\b|خون"),
+    ("burn", "HIGH", r"\bburn|jal " + G + r"|jhulas|جل گ"),
+    ("accident", "HIGH", r"accident|hadsa|hadisa|fell from|gir " + G + r"|fracture|ha+d+i (toot|tut)|حادثہ"),
     ("pregnancy", "HIGH", r"pregnan|labou?r pain|hamila|dard[- ]e[- ]zeh|water broke|حاملہ"),
 ]
 
@@ -523,6 +524,9 @@ RULES (must follow):
   seizures, severe bleeding, poisoning), HIGH (needs a doctor within hours: burns, fractures, moderate
   bleeding, high fever in infants, pregnancy pain), ROUTINE (minor: cold, mild headache, small cuts).
 - If unsure, choose the HIGHER risk level and lower confidence.
+- Judge the WHOLE situation using the earlier messages too. A follow-up like "jaldi karo", "kya karun",
+  "ab kya" or extra details never lowers the risk of what was already described.
+- Do not put phone numbers in first_aid_steps (the app adds the correct emergency number itself).
 - first_aid_steps: max 4 short, standard lay first-aid steps (like Red Crescent / Rescue 1122 guidance).
 - Write first_aid_steps and follow_up_question in the user's language: "en" English, "roman" Roman Urdu,
   "ur" Urdu script. summary_for_er is always concise clinical English for hospital staff.
@@ -612,10 +616,12 @@ def gemini_transcribe(audio: tuple) -> str | None:
         return None
 
 
-def gemini_triage(text: str, history: list, audio: tuple | None):
+def gemini_triage(text: str, history: list, audio: tuple | None, region: str | None = None):
     if not GEMINI_API_KEY:
         return None
     parts = []
+    if region in REGIONS:
+        parts.append({"text": f"User is in {REGIONS[region]['name']}."})
     if history:
         parts.append({"text": "Earlier messages from this person:\n" + "\n".join(history[-4:])})
     if text:
@@ -692,8 +698,8 @@ def run_checks(result: dict, text: str, lang: str) -> dict:
     return out
 
 
-def triage_agent(text: str, lang: str, history: list, audio=None) -> dict:
-    raw = gemini_triage(text, history, audio)
+def triage_agent(text: str, lang: str, history: list, audio=None, region=None, floor: dict | None = None) -> dict:
+    raw = gemini_triage(text, history, audio, region)
     if raw:
         raw["engine"] = f"gemini:{GEMINI_STATE['active']}"
         if raw.get("reply_language") in ("en", "roman", "ur") and not text:
@@ -701,7 +707,15 @@ def triage_agent(text: str, lang: str, history: list, audio=None) -> dict:
     else:
         raw = rule_triage(" ".join(history[-2:] + [text]), lang)
     raw["reply_language"] = lang
-    return run_checks(raw, text, lang)
+    tri = run_checks(raw, " ".join(history[-3:] + [text]), lang)
+    # Check: within one episode the risk never goes DOWN because of a follow-up message
+    if floor and RISK_ORDER.get(floor.get("risk_level"), 0) > RISK_ORDER[tri["risk_level"]]:
+        kept = dict(floor)
+        kept["checks"] = list(floor.get("checks", [])) + [f"follow-up rated {tri['risk_level']} → kept {floor['risk_level']}"]
+        if text:
+            kept["summary_for_er"] = (floor.get("summary_for_er", "") + f" | Update: {text}")[:400]
+        return kept
+    return tri
 
 
 def others_line(region, lang) -> str:
@@ -841,8 +855,9 @@ def notify_patient(uid: str, channel: str, text: str):
 
 
 # ─────────────────────────── Orchestrator (state) ─────────────────────────
-YES = {"haan", "han", "ha", "haa", "ji", "jee", "yes", "y", "ok", "okay", "bhejo", "bhej do", "ہاں", "جی", "ھاں"}
-NO = {"nahi", "nahin", "na", "no", "n", "mat", "نہیں", "نہ"}
+YES = {"haan", "han", "ha", "haa", "hn", "hanji", "haanji", "ji", "jee", "g", "yes", "yeah", "y", "ok", "okay", "theek",
+       "thik", "zaroor", "bhejo", "bhej", "bhejein", "send", "ہاں", "جی", "ھاں", "بھیجو"}
+NO = {"nahi", "nahin", "nai", "nhi", "na", "no", "n", "mat", "nope", "نہیں", "نہ"}
 RESET = {"reset", "new", "naya", "start", "hi", "hello", "salam", "assalam o alaikum", "aoa", "سلام"}
 RIDE = {"gaari", "gari", "ride", "گاڑی"}
 HOSP = {"hospital", "hospitals", "haspatal", "haspataal", "aspatal", "ہسپتال", "اسپتال"}
@@ -855,7 +870,10 @@ def _is(norm: str, words: set) -> bool:
     toks = norm.split()
     if words is YES and any(t in NO for t in toks):  # "ji nahi" is a NO
         return False
-    return 0 < len(toks) <= 4 and (toks[0] in words or (len(toks) > 1 and toks[1] in words and toks[0] in {"ji", "jee", "g"}))
+    if not toks or len(toks) > 8:
+        return False
+    lead = toks[1] if toks[0] in {"ji", "jee", "g", "please", "plz"} and len(toks) > 1 else toks[0]
+    return lead in words or (words is YES and any(t in {"bhejo", "bhejein", "bhejain", "bhej"} for t in toks))
 
 
 def _norm(text: str) -> str:
@@ -1035,8 +1053,14 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
         save_session(uid, s)
         return [t("voice_unavailable", lang, region)]
 
+    # Episode: forget context older than 6 hours
+    if time.time() - s.get("episode_ts", 0) > 6 * 3600:
+        s.update(history=[], triage=None)
+    s["episode_ts"] = time.time()
+    prev = s.get("triage") if state in ("awaiting_approval", "awaiting_location", "routine", "dispatched") else None
+
     # New / additional symptoms → Triage Agent
-    tri = triage_agent(text, lang, s.get("history", []), audio)
+    tri = triage_agent(text, lang, s.get("history", []), audio, region, floor=prev)
     lang = tri.get("reply_language", lang)
     s["lang"] = lang
     if text:
@@ -1047,11 +1071,17 @@ def _handle_text(channel: str, handle: str, text: str, lat=None, lon=None, phone
 
     if not tri.get("is_medical"):
         save_session(uid, s)
+        if state == "awaiting_approval":  # unclear reply while waiting → ask again, don't reset
+            return [t("ask_dispatch", lang, region)]
         return [t("welcome", lang, region)]
 
+    kept = bool(tri.get("checks")) and str(tri["checks"][-1]).startswith("follow-up rated")
     s["triage"] = tri
     s["state"] = "awaiting_approval" if tri["risk_level"] in ("CRITICAL", "HIGH") else "routine"
     save_session(uid, s)
+    if kept and s["state"] == "awaiting_approval":  # short follow-up: don't repeat the whole first-aid block
+        head = t("critical" if tri["risk_level"] == "CRITICAL" else "high", lang, region)
+        return [head + "\n\n" + t("ask_dispatch", lang, region)]
     return [triage_reply(tri, lang, region)]
 
 
